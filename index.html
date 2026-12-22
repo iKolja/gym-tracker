@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111418">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Gym">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Gym</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:#111418;color:#eef1f4;font:16px/1.4 system-ui,sans-serif;
+  padding:env(safe-area-inset-top) 16px calc(90px + env(safe-area-inset-bottom))}
+main{max-width:520px;margin:auto}
+h1{font-size:24px;overflow-wrap:anywhere}h2{font-size:17px;margin:0 0 8px;overflow-wrap:anywhere}
+.card{background:#1b2027;border-radius:12px;padding:14px;margin:12px 0}
+button,input{font:inherit;border-radius:8px;border:1px solid #333b46;background:#252c35;color:inherit;min-height:44px;padding:8px 12px}
+input{width:100%;min-width:0;background:#111418}
+button.main{background:#3b82f6;border-color:#3b82f6;color:#fff;font-weight:600;width:100%}
+button.link{background:none;border:0;padding:4px 0;min-height:36px;color:#8ab4f8;text-align:left}
+button.del{color:#f28b82}
+.row{display:flex;gap:8px;align-items:center;margin:8px 0}
+.row>.grow{flex:1;min-width:0;overflow-wrap:anywhere}
+.muted{color:#9aa4b0;font-size:14px}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;background:#1b2027;
+  padding:10px 16px calc(10px + env(safe-area-inset-bottom))}
+nav button{flex:1}nav button.on{border-color:#3b82f6}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<nav><button id="tab-plans">Pläne</button><button id="tab-history">Historie</button></nav>
+<script src="app.js"></script>
+</body>
+</html>
