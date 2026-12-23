@@ -27,11 +27,15 @@ button.del{color:#f28b82}
 .muted{color:#9aa4b0;font-size:14px}
 nav{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;background:#1b2027;
   padding:10px 16px calc(10px + env(safe-area-inset-bottom))}
+.wrap{flex-wrap:wrap}
+#rest{position:fixed;left:16px;right:16px;bottom:calc(76px + env(safe-area-inset-bottom));background:#3b82f6;color:#fff;font-weight:600}
+body:has(#rest:not([hidden])){padding-bottom:calc(140px + env(safe-area-inset-bottom))}
 nav button{flex:1}nav button.on{border-color:#3b82f6}
 </style>
 </head>
 <body>
 <main id="app"></main>
+<button id="rest" type="button" hidden></button>
 <nav><button id="tab-plans">Pläne</button><button id="tab-history">Historie</button></nav>
 <script src="app.js"></script>
 </body>
