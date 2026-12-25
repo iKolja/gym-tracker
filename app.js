@@ -24,7 +24,7 @@ const setList = sets => sets.map((s, i) => h('div', {textContent: `${i + 1}. ${s
 // Baut ein Element; Texte landen immer als Text im DOM, nie als HTML.
 function h(tag, props = {}, ...children) {
   const el = Object.assign(document.createElement(tag), props);
-  el.append(...children.flat().filter(c => c !== null && c !== false));
+  el.append(...children.flat(Infinity).filter(c => c !== null && c !== false));
   return el;
 }
 const button = (text, onclick, className = '') => h('button', {textContent: text, onclick, className, type: 'button'});
