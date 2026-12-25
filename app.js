@@ -18,6 +18,9 @@ const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const day = t => new Date(t).toLocaleDateString('de-DE', {weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric'});
 const setText = s => (s.weight ? s.weight + ' kg' : 'Körpergewicht') + ' × ' + s.reps;
 
+// Ein Satz pro Zeile.
+const setList = sets => sets.map((s, i) => h('div', {textContent: `${i + 1}. ${setText(s)}`}));
+
 // Baut ein Element; Texte landen immer als Text im DOM, nie als HTML.
 function h(tag, props = {}, ...children) {
   const el = Object.assign(document.createElement(tag), props);
@@ -74,33 +77,120 @@ function metric(all) {
   return {weighted, unit: weighted ? 'kg' : 'Wdh.', of: x => Math.max(...x.sets.map(s => num(weighted ? s.weight : s.reps)))};
 }
 
-function chart(values, unit) {
+const RANGES = {30: '30 Tage', 91: '3 Monate', 365: '1 Jahr', 0: 'Gesamt'};
+
+// Zeitfenster: Seite 0 endet heute, jede weitere liegt eine Fensterlänge davor.
+function timeWindow(days, page) {
+  const end = new Date();
+  end.setHours(23, 59, 59, 999);
+  end.setDate(end.getDate() - page * days);
+  const start = new Date(end);
+  start.setDate(start.getDate() - days + 1);
+  start.setHours(0, 0, 0, 0);
+  return {start: start.getTime(), end: end.getTime()};
+}
+
+// Linie durch den Durchschnitt je Training, jeder Satz als eigener Punkt.
+function chart(shown, m) {
   const svg = (tag, attrs, text) => {
     const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
     for (const k in attrs) el.setAttribute(k, attrs[k]);
-    if (text) el.textContent = text;
+    if (text !== undefined) el.textContent = text;
     return el;
   };
-  const min = Math.min(...values), max = Math.max(...values);
-  const x = i => values.length < 2 ? 160 : 12 + i * 296 / (values.length - 1);
-  const y = v => max === min ? 60 : 96 - (v - min) * 72 / (max - min);
-  const root = svg('svg', {viewBox: '0 0 320 120', width: '100%', role: 'img', 'aria-label': `Verlauf von ${fmt(values[0])} auf ${fmt(values.at(-1))} ${unit}`});
-  root.append(svg('polyline', {points: values.map((v, i) => `${x(i)},${y(v)}`).join(' '), fill: 'none', stroke: '#3b82f6', 'stroke-width': 3}));
-  values.forEach((v, i) => root.append(svg('circle', {cx: x(i), cy: y(v), r: 4, fill: '#8ab4f8'})));
-  root.append(svg('text', {x: 0, y: 12, fill: '#9aa4b0', 'font-size': 12}, `max. ${fmt(max)} ${unit}`));
-  root.append(svg('text', {x: 0, y: 116, fill: '#9aa4b0', 'font-size': 12}, `min. ${fmt(min)} ${unit}`));
-  return root;
+  const value = s => num(m.weighted ? s.weight : s.reps);
+  // Sätze ohne Gewicht würden in einer kg-Kurve als 0 kg erscheinen.
+  const points = shown.map(x => x.sets.filter(s => value(s)));
+  const values = points.flat().map(value);
+  let min = Math.min(...values), max = Math.max(...values);
+  const pad = (max - min) * 0.1 || 2.5;
+  const distinct = [...new Set(values)].sort((a, b) => a - b);
+  const close = distinct.some((v, i) => i && (v - distinct[i - 1]) / (max - min + 2 * pad) < 0.05);
+  const ticks = distinct.length <= 8 && !close ? distinct
+    : [0, 1, 2, 3, 4].map(i => Math.round((min + i * (max - min) / 4) * 10) / 10);
+  min -= pad; max += pad;
+
+  const W = 340, H = 360, left = 40, top = 22, bottom = 310;
+  const band = (W - left - 4) / shown.length;
+  const most = Math.max(...points.map(p => p.length));
+  const numbers = m.weighted && most * 19 <= band;
+  const radius = numbers ? 9 : Math.max(1.5, Math.min(4.5, band / most / 2));
+  const gap = numbers ? 19 : Math.min(10, (band - 2) / most);
+  const x = i => left + band * (i + 0.5);
+  const y = v => bottom - (v - min) / (max - min) * (bottom - top);
+
+  const root = svg('svg', {viewBox: `0 0 ${W} ${H}`, width: '100%', role: 'img', 'aria-label': `Verlauf über ${shown.length} Trainings in ${m.unit}`});
+  root.append(svg('text', {x: 0, y: 11, fill: '#9aa4b0', 'font-size': 11}, m.unit));
+  ticks.forEach(t => root.append(
+    svg('line', {x1: left, x2: W, y1: y(t), y2: y(t), stroke: '#333b46'}),
+    svg('text', {x: left - 5, y: y(t) + 4, fill: '#9aa4b0', 'font-size': 11, 'text-anchor': 'end'}, fmt(t))));
+
+  const average = p => p.reduce((sum, s) => sum + value(s), 0) / p.length;
+  const line = points.map((p, i) => p.length ? `${x(i)},${y(average(p))}` : '').join(' ');
+  root.append(svg('polyline', {points: line, fill: 'none', stroke: '#3b82f6', 'stroke-width': 2.5}));
+
+  points.forEach((p, i) => p.forEach((s, k) => {
+    const cx = x(i) + (k - (p.length - 1) / 2) * gap, cy = y(value(s));
+    root.append(svg('circle', {cx, cy, r: radius, fill: '#8ab4f8'}));
+    if (numbers) root.append(svg('text', {x: cx, y: cy + 3.5, fill: '#111418', 'font-size': 10, 'font-weight': 700, 'text-anchor': 'middle'}, s.reps));
+  }));
+
+  // Datumsangaben schräg; bei sehr vielen Trainings wird nur jedes n-te beschriftet.
+  const step = Math.ceil(shown.length / 20);
+  const labelled = i => (shown.length - 1 - i) % step === 0;
+  const years = new Date(shown[0].date).getFullYear() !== new Date(shown.at(-1).date).getFullYear();
+  const short = t => new Date(t).toLocaleDateString('de-DE', {day: '2-digit', month: '2-digit', ...(years && {year: '2-digit'})});
+  shown.forEach((session, i) => {
+    if (labelled(i)) root.append(svg('text', {transform: `translate(${x(i) + 4},${bottom + 12}) rotate(-50)`, fill: '#9aa4b0', 'font-size': 10, 'text-anchor': 'end'}, short(session.date)));
+  });
+
+  const popup = h('div', {className: 'popup', hidden: true});
+  const box = h('div', {className: 'chart'});
+  box.append(root, popup);
+  // Stehen die Zahlen nicht an den Punkten, zeigt ein Tipp die Wiederholungen.
+  if (!numbers && m.weighted) {
+    let open = -1;
+    root.onclick = e => {
+      const at = root.createSVGPoint();
+      at.x = e.clientX; at.y = e.clientY;
+      const px = at.matrixTransform(root.getScreenCTM().inverse()).x;
+      const i = Math.max(0, Math.min(shown.length - 1, Math.floor((px - left) / band)));
+      open = open === i ? -1 : i;
+      popup.hidden = open < 0;
+      if (open < 0) return;
+      popup.replaceChildren(
+        ...(labelled(i) ? [] : [h('div', {className: 'muted', textContent: day(shown[i].date)})]),
+        ...shown[i].sets.map((s, k) => h('div', {textContent: `Satz ${k + 1}: ${s.reps} Wdh.`})));
+      popup.style.left = popup.style.right = '';
+      const share = x(i) / W * 100;
+      if (share < 50) popup.style.left = share + '%';
+      else popup.style.right = 100 - share + '%';
+    };
+  }
+  return box;
 }
 
 function progressCard(name) {
   const all = sessions(name);
   if (!all.length) return null;
-  const m = metric(all), values = all.map(m.of), diff = values.at(-1) - values[0];
+  const m = metric(all);
+  const days = view.days ?? 30, page = view.page || 0;
+  const span = days ? timeWindow(days, page) : null;
+  const shown = span ? all.filter(x => x.date >= span.start && x.date <= span.end) : all;
+  const date = t => new Date(t).toLocaleDateString('de-DE', {day: '2-digit', month: '2-digit', year: 'numeric'});
+  const show = (d, p) => { view.days = d; view.page = p; render(); };
+  const arrow = (text, label, target, off) => Object.assign(button(text, () => show(days, target)), {ariaLabel: label, disabled: off});
+  const select = h('select', {ariaLabel: 'Zeitraum', onchange: e => show(Number(e.target.value), 0)},
+    [30, 91, 365, 0].map(d => h('option', {value: d, textContent: RANGES[d], selected: d === days})));
   return h('div', {className: 'card'},
-    h('h2', {textContent: m.weighted ? 'Höchstes Gewicht je Training' : 'Meiste Wiederholungen je Training'}),
-    h('div', {textContent: `Bestwert: ${fmt(Math.max(...values))} ${m.unit}`}),
-    values.length > 1 && h('div', {className: 'muted', textContent: `Seit dem ersten Training: ${diff > 0 ? '+' : ''}${fmt(diff)} ${m.unit}`}),
-    chart(values, m.unit));
+    h('h2', {textContent: m.weighted ? 'Gewicht je Satz' : 'Wiederholungen je Satz'}),
+    h('div', {textContent: `Bestwert: ${fmt(Math.max(...all.map(m.of)))} ${m.unit}`}),
+    h('div', {className: 'row'},
+      span && arrow('‹', 'Früher', page + 1, all[0].date >= span.start),
+      h('div', {className: 'grow'}, select),
+      span && arrow('›', 'Später', page - 1, page === 0)),
+    span && h('div', {className: 'muted', textContent: `${date(span.start)} bis ${date(span.end)}`}),
+    shown.length ? chart(shown, m) : h('p', {className: 'muted', textContent: 'Keine Trainings in diesem Zeitraum.'}));
 }
 
 // Pausentimer: rechnet mit der Endzeit, stimmt also auch nach Bildschirmsperre.
@@ -154,9 +244,7 @@ function editView() {
 function plansView() {
   return [
     h('h1', {textContent: 'Trainingspläne'}),
-    data.plans.map(p => h('div', {className: 'card row'},
-      h('div', {className: 'grow'}, p.name),
-      button('Öffnen', () => go({name: 'plan', id: p.id})))),
+    data.plans.map(p => button(p.name, () => go({name: 'plan', id: p.id}), 'card plan')),
     addForm('Neuer Plan, z. B. Oberkörper', name => {
       const p = {id: id(), name, exercises: []};
       data.plans.push(p); save(); go({name: 'plan', id: p.id});
@@ -175,7 +263,7 @@ function exerciseCard(plan, ex) {
   });
   return h('div', {className: 'card'},
     h('h2', {textContent: ex.name}),
-    h('div', {className: 'muted', textContent: last ? `Zuletzt (${day(last.date)}): ${last.sets.map(setText).join(', ')}` : 'Noch kein Eintrag'}),
+    h('div', {className: 'muted'}, last ? [h('div', {textContent: `Zuletzt (${day(last.date)}):`}), setList(last.sets)] : 'Noch kein Eintrag'),
     sets.map((s, i) => h('div', {className: 'row'},
       h('span', {textContent: i + 1 + '.'}),
       field(i, 'weight', 'kg', 'decimal'),
@@ -191,7 +279,11 @@ function exerciseCard(plan, ex) {
       button('Pause', () => rest(data.restSeconds || 90))),
     h('div', {className: 'row'},
       button('+ Satz', () => { const p = sets.at(-1); sets.push({weight: p ? p.weight : '', reps: ''}); save(); render(); }),
-      sets.length > 1 && button('− Satz', () => { sets.pop(); save(); render(); }),
+      sets.length > 1 && button('− Satz', () => {
+        const s = sets.at(-1);
+        if ((s.weight || s.reps) && !confirm('Den letzten Satz mit seinen Eingaben löschen?')) return;
+        sets.pop(); save(); render();
+      }),
       h('div', {className: 'grow'})),
     h('div', {className: 'row'},
       plan.exercises.indexOf(ex) > 0 && button('↑ Nach oben', () => {
@@ -286,7 +378,7 @@ function historyView() {
       h('div', {className: 'muted', textContent: w.plan}),
       w.shown.map(e => h('div', {},
         button(e.name, () => go({name: 'history', exercise: e.name}), 'link'),
-        h('div', {textContent: e.sets.map(setText).join(', ')}))),
+        setList(e.sets))),
       !filter && button('Bearbeiten', () => go({name: 'edit', id: w.id}), 'link'),
       !filter && ' · ',
       !filter && button('Training löschen', () => {
