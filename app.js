@@ -18,6 +18,8 @@ const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const day = t => new Date(t).toLocaleDateString('de-DE', {weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric'});
 const setText = s => (s.weight ? s.weight + ' kg' : 'Körpergewicht') + ' × ' + s.reps;
 
+const lastValue = s => !s ? '–' : s.weight ? `${s.weight}×${s.reps}` : `${s.reps} Wdh.`;
+
 // Ein Satz pro Zeile.
 const setList = sets => sets.map((s, i) => h('div', {textContent: `${i + 1}. ${setText(s)}`}));
 
@@ -28,7 +30,31 @@ function h(tag, props = {}, ...children) {
   return el;
 }
 const button = (text, onclick, className = '') => h('button', {textContent: text, onclick, className, type: 'button'});
-const go = next => { view = next; render(); scrollTo(0, 0); };
+const show = next => { view = next; render(); scrollTo(0, 0); };
+
+// Jede Ebene bekommt einen Eintrag im Browser-Verlauf. So geht die Zurück-Geste
+// des Handys eine Seite zurück und verlässt die App erst auf der Startseite.
+const depth = v => v.name === 'plans' ? 0 : v.name === 'edit' || v.exercise ? 2 : 1;
+const stack = [view];
+let pending = null;
+function go(next) {
+  const from = depth(view), to = depth(next);
+  if (to < from) { pending = next; history.go(to - from); return; }
+  stack[to] = next;
+  history[to > from ? 'pushState' : 'replaceState']({depth: to}, '');
+  show(next);
+}
+const back = () => history.back();
+addEventListener('popstate', e => {
+  const level = e.state?.depth || 0;
+  let next = pending || stack[level] || {name: 'plans'};
+  pending = null;
+  // Gelöschte Pläne oder Trainings nicht wieder öffnen.
+  if (next.name === 'plan' && !data.plans.some(p => p.id === next.id)) next = {name: 'plans'};
+  if (next.name === 'edit' && !data.workouts.some(w => w.id === next.id)) next = {name: 'history'};
+  stack[level] = next;
+  show(next);
+});
 
 function addForm(placeholder, onAdd) {
   const input = h('input', {placeholder, maxLength: 60});
@@ -178,15 +204,15 @@ function progressCard(name) {
   const span = days ? timeWindow(days, page) : null;
   const shown = span ? all.filter(x => x.date >= span.start && x.date <= span.end) : all;
   const date = t => new Date(t).toLocaleDateString('de-DE', {day: '2-digit', month: '2-digit', year: 'numeric'});
-  const show = (d, p) => { view.days = d; view.page = p; render(); };
-  const arrow = (text, label, target, off) => Object.assign(button(text, () => show(days, target)), {ariaLabel: label, disabled: off});
-  const select = h('select', {ariaLabel: 'Zeitraum', onchange: e => show(Number(e.target.value), 0)},
+  const range = (d, p) => { view.days = d; view.page = p; render(); };
+  const arrow = (text, label, target, off) => Object.assign(button(text, () => range(days, target)), {ariaLabel: label, disabled: off});
+  const select = h('select', {ariaLabel: 'Zeitraum', onchange: e => range(Number(e.target.value), 0)},
     [30, 91, 365, 0].map(d => h('option', {value: d, textContent: RANGES[d], selected: d === days})));
   return h('div', {className: 'card'},
     h('h2', {textContent: m.weighted ? 'Gewicht je Satz' : 'Wiederholungen je Satz'}),
     h('div', {textContent: `Bestwert: ${fmt(Math.max(...all.map(m.of)))} ${m.unit}`}),
     h('div', {className: 'row'},
-      span && arrow('‹', 'Früher', page + 1, all[0].date >= span.start),
+      span && arrow('‹', 'Früher', page + 1, false),
       h('div', {className: 'grow'}, select),
       span && arrow('›', 'Später', page - 1, page === 0)),
     span && h('div', {className: 'muted', textContent: `${date(span.start)} bis ${date(span.end)}`}),
@@ -221,7 +247,7 @@ function editView() {
   const w = data.workouts.find(x => x.id === view.id);
   const copy = view.copy ||= structuredClone(w.entries);
   return [
-    button('‹ Abbrechen', () => go({name: 'history'}), 'link'),
+    button('‹ Abbrechen', back, 'back'),
     h('h1', {textContent: day(w.date)}),
     copy.map(e => h('div', {className: 'card'},
       h('h2', {textContent: e.name}),
@@ -236,7 +262,7 @@ function editView() {
       if (next.some(e => !e.sets)) return alert('Bitte nur gültige Zahlen eingeben.');
       const kept = next.filter(e => e.sets.length);
       if (!kept.length) return alert('Zum Löschen bitte „Training löschen“ verwenden.');
-      w.entries = kept; save(); go({name: 'history'});
+      w.entries = kept; save(); back();
     }, 'main')
   ];
 }
@@ -263,9 +289,10 @@ function exerciseCard(plan, ex) {
   });
   return h('div', {className: 'card'},
     h('h2', {textContent: ex.name}),
-    h('div', {className: 'muted'}, last ? [h('div', {textContent: `Zuletzt (${day(last.date)}):`}), setList(last.sets)] : 'Noch kein Eintrag'),
+    h('div', {className: 'muted', textContent: last ? `Links: zuletzt am ${day(last.date)}` : 'Noch kein Eintrag'}),
     sets.map((s, i) => h('div', {className: 'row'},
       h('span', {textContent: i + 1 + '.'}),
+      last && h('span', {className: 'last', textContent: lastValue(last.sets[i])}),
       field(i, 'weight', 'kg', 'decimal'),
       field(i, 'reps', 'Wdh.', 'numeric'))),
     h('div', {className: 'row'},
@@ -333,7 +360,7 @@ function finish(plan) {
 function planView() {
   const plan = data.plans.find(p => p.id === view.id);
   return [
-    button('‹ Zurück', () => go({name: 'plans'}), 'link'),
+    button('‹ Zurück', back, 'back'),
     h('h1', {textContent: plan.name}),
     h('div', {className: 'row'},
       h('div', {className: 'grow muted', textContent: `Pausenlänge: ${data.restSeconds || 90} s`}),
@@ -354,9 +381,19 @@ function planView() {
     button('Plan löschen', () => {
       if (!confirm(`Plan „${plan.name}“ löschen? Die Historie bleibt.`)) return;
       data.plans = data.plans.filter(p => p !== plan);
-      delete data.drafts[plan.id]; save(); go({name: 'plans'});
+      delete data.drafts[plan.id]; save(); back();
     }, 'link del')
   ];
+}
+
+// In der Gesamtliste zugeklappt, in der Übungsansicht immer offen.
+function workoutCard(w, filter, ...content) {
+  const head = [h('h2', {textContent: day(w.date)}), h('div', {className: 'muted', textContent: w.plan})];
+  if (filter) return h('div', {className: 'card'}, head, content);
+  const open = view.open ||= new Set();
+  return h('details', {className: 'card', open: open.has(w.id),
+    ontoggle: e => { e.target.open ? open.add(w.id) : open.delete(w.id); }},
+    h('summary', {}, head), content);
 }
 
 function historyView() {
@@ -365,7 +402,7 @@ function historyView() {
     .map(w => ({...w, shown: filter ? w.entries.filter(e => same(e.name, filter)) : w.entries}))
     .filter(w => w.shown.length);
   return [
-    filter && button('‹ Alle Trainings', () => go({name: 'history'}), 'link'),
+    filter && button('‹ Alle Trainings', back, 'back'),
     h('h1', {textContent: filter || 'Historie'}),
     view.records?.length > 0 && h('div', {className: 'card', textContent: `🏆 Neuer Bestwert: ${view.records.join(', ')}`}),
     filter && progressCard(filter),
@@ -373,9 +410,7 @@ function historyView() {
       h('h2', {textContent: 'Fortschritt je Übung'}),
       h('div', {className: 'row wrap'}, exerciseNames().map(n => button(n, () => go({name: 'history', exercise: n}))))),
     !list.length && h('p', {className: 'muted', textContent: 'Noch keine Trainings gespeichert.'}),
-    list.map(w => h('div', {className: 'card'},
-      h('h2', {textContent: day(w.date)}),
-      h('div', {className: 'muted', textContent: w.plan}),
+    list.map(w => workoutCard(w, filter,
       w.shown.map(e => h('div', {},
         button(e.name, () => go({name: 'history', exercise: e.name}), 'link'),
         setList(e.sets))),

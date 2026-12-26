@@ -12,6 +12,7 @@
 <style>
 :root{color-scheme:dark}
 *{box-sizing:border-box}
+html,body{overscroll-behavior-y:contain}
 body{margin:0;background:#111418;color:#eef1f4;font:16px/1.4 system-ui,sans-serif;
   padding:env(safe-area-inset-top) 16px calc(90px + env(safe-area-inset-bottom))}
 main{max-width:520px;margin:auto}
@@ -30,11 +31,17 @@ nav{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;background:#1b20
 .wrap{flex-wrap:wrap}
 #rest{position:fixed;left:16px;right:16px;bottom:calc(76px + env(safe-area-inset-bottom));background:#3b82f6;color:#fff;font-weight:600}
 body:has(#rest:not([hidden])){padding-bottom:calc(140px + env(safe-area-inset-bottom))}
-button.plan{display:block;width:100%;border:0;background:#1b2027;text-align:left;min-height:64px;overflow-wrap:anywhere}
+button.plan{display:block;width:100%;border:0;background:#1b2027;text-align:left;min-height:72px;overflow-wrap:anywhere}
 select{width:100%}button:disabled{opacity:.35}
 .chart{position:relative;margin-top:8px}.chart svg{display:block;touch-action:manipulation}
 .popup{position:absolute;top:0;background:#252c35;border:1px solid #3b82f6;border-radius:8px;padding:8px 10px;font-size:14px;white-space:nowrap}
 .popup[hidden]{display:none}
+button.back{min-height:48px;padding:10px 18px;margin-top:12px;font-size:17px;color:#8ab4f8}
+summary{cursor:pointer;position:relative;padding-right:28px;min-height:44px}
+summary::-webkit-details-marker{display:none}summary{list-style:none}
+summary::after{content:'▸';position:absolute;right:4px;top:8px;font-size:20px;color:#9aa4b0}
+details[open]>summary::after{content:'▾'}details[open]>summary{margin-bottom:8px}
+.row>.last{flex:0 0 66px;font-size:14px;color:#9aa4b0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 nav button{flex:1}nav button.on{border-color:#3b82f6}
 </style>
 </head>
