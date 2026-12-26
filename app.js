@@ -150,7 +150,8 @@ const dayText = (n, options) => new Date(n * 864e5).toLocaleDateString('de-DE', 
 // übrigen Zeiträume enden heute; jede Seite liegt eine Fensterlänge davor.
 function timeWindow(days, page, firstDay) {
   const today = dayNo(Date.now());
-  if (!days) return {first: Math.min(firstDay, today - 29), last: today};
+  // „Gesamt“ beginnt beim ersten Training und ist mindestens eine Woche breit.
+  if (!days) return {first: firstDay, last: Math.max(today, firstDay + 6)};
   const end = days === 7 ? today - (new Date().getDay() + 6) % 7 + 6 : today;
   return {first: end - page * days - days + 1, last: end - page * days};
 }
@@ -258,26 +259,58 @@ function chart(all, span, m) {
   return box;
 }
 
+// Schalter oben rechts am Graphen; ein Tipp auf das „A“ erklärt ihn.
+function warmupToggle() {
+  const text = 'Aufwärmsätze im Graph mitzählen';
+  const box = h('input', {type: 'checkbox', checked: !!data.countWarmups, ariaLabel: text,
+    onchange: () => { data.countWarmups = box.checked; save(); render(); }});
+  const info = Object.assign(button('A', () => { view.hint = !view.hint; render(); }, 'num warm'),
+    {ariaLabel: 'Erklärung: ' + text, ariaExpanded: String(!!view.hint)});
+  return h('div', {className: 'toggle'}, info, h('label', {}, box),
+    view.hint && h('div', {className: 'popup', textContent: text}));
+}
+
+// Wischen über den Graphen blättert: nach rechts früher, nach links später.
+function swipeable(el, turn) {
+  let from = null;
+  el.onpointerdown = e => { from = e.isPrimary ? {x: e.clientX, y: e.clientY} : null; };
+  el.onpointercancel = () => { from = null; };
+  el.onpointerup = e => {
+    if (!from) return;
+    const dx = e.clientX - from.x, dy = e.clientY - from.y;
+    from = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) turn(dx > 0 ? 1 : -1);
+  };
+  return el;
+}
+
 function progressCard(name) {
-  const all = counted(sessions(name));
-  if (!all.length) return null;
+  const every = sessions(name);
+  if (!every.length) return null;
+  const head = h('div', {className: 'title'}, h('h2', {textContent: 'Fortschritt'}), warmupToggle());
+  const all = counted(every);
+  if (!all.length) return h('div', {className: 'card'}, head,
+    h('p', {className: 'muted', textContent: 'Bisher nur Aufwärmsätze. Zum Anzeigen das Kästchen neben dem „A“ anhaken.'}));
   const m = metric(all);
-  const days = view.days ?? 30, page = view.page || 0;
-  const span = timeWindow(days, page, dayNo(all[0].date));
+  head.firstChild.textContent = m.weighted ? 'Gewicht je Satz' : 'Wiederholungen je Satz';
+  const days = view.days ?? 7, page = view.page || 0;
+  const firstTrained = all.find(x => x.sets.some(s => num(m.weighted ? s.weight : s.reps))) || all[0];
+  const span = timeWindow(days, page, dayNo(firstTrained.date));
   const date = n => dayText(n, {day: '2-digit', month: '2-digit', year: 'numeric'});
   const range = (d, p) => { view.days = d; view.page = p; render(); };
   const arrow = (text, label, target, off) => Object.assign(button(text, () => range(days, target)), {ariaLabel: label, disabled: off});
   const select = h('select', {ariaLabel: 'Zeitraum', onchange: e => range(Number(e.target.value), 0)},
     [7, 30, 91, 365, 0].map(d => h('option', {value: d, textContent: RANGES[d], selected: d === days})));
+  const graph = h('div', {className: 'swipe'}, chart(all, span, m));
   return h('div', {className: 'card'},
-    h('h2', {textContent: m.weighted ? 'Gewicht je Satz' : 'Wiederholungen je Satz'}),
+    head,
     h('div', {textContent: `Bestwert: ${fmt(Math.max(...all.map(m.of)))} ${m.unit}`}),
     h('div', {className: 'row'},
       days !== 0 && arrow('‹', 'Früher', page + 1, false),
       h('div', {className: 'grow'}, select),
       days !== 0 && arrow('›', 'Später', page - 1, page === 0)),
     days !== 0 && h('div', {className: 'muted', textContent: `${date(span.first)} bis ${date(span.last)}`}),
-    chart(all, span, m));
+    days !== 0 ? swipeable(graph, step => { if (page + step >= 0) range(days, page + step); }) : graph);
 }
 
 // Pausentimer: rechnet mit der Endzeit, stimmt also auch nach Bildschirmsperre.
@@ -353,7 +386,14 @@ function exerciseCard(plan, ex) {
   const picking = view.pick === ex.id && sets.length > 1;
   const remove = i => { sets.splice(i, 1); view.pick = null; redraw(); };
   return h('div', {className: 'card'},
-    h('h2', {textContent: ex.name}),
+    h('div', {className: 'title'}, h('h2', {textContent: ex.name}),
+      iconButton('pen', 'Übung umbenennen', () => {
+        const name = ask('Neuer Name der Übung', ex.name);
+        if (!name || name === ex.name) return;
+        if (plan.exercises.some(x => x !== ex && same(x.name, name))) return alert('Diese Übung ist schon im Plan.');
+        if (!same(name, ex.name) && sessions(name).length && !confirm(`Für „${name}“ gibt es schon eine Historie. Zusammenlegen?`)) return;
+        rename(ex.name, name); save(); render();
+      })),
     picking && h('div', {className: 'deltext', textContent: 'Welchen Satz löschen? Antippen.'}),
     h('div', {className: 'muted', textContent: last ? `Links: zuletzt am ${day(last.date)}` : 'Noch kein Eintrag'}),
     sets.map((s, i) => h('div', picking ? {className: 'row pick', role: 'button', tabIndex: 0,
@@ -382,13 +422,6 @@ function exerciseCard(plan, ex) {
       plan.exercises.indexOf(ex) > 0 && iconButton('up', 'Übung nach oben', () => {
         const i = plan.exercises.indexOf(ex);
         plan.exercises.splice(i - 1, 2, ex, plan.exercises[i - 1]); save(); render();
-      }),
-      iconButton('pen', 'Übung umbenennen', () => {
-        const name = ask('Neuer Name der Übung', ex.name);
-        if (!name || name === ex.name) return;
-        if (plan.exercises.some(x => x !== ex && same(x.name, name))) return alert('Diese Übung ist schon im Plan.');
-        if (!same(name, ex.name) && sessions(name).length && !confirm(`Für „${name}“ gibt es schon eine Historie. Zusammenlegen?`)) return;
-        rename(ex.name, name); save(); render();
       }),
       h('div', {className: 'grow'}),
       iconButton('bucket', 'Übung entfernen', () => {
@@ -446,17 +479,15 @@ function planView() {
   if (view.reorder) return reorderView(plan);
   return [
     button('‹ Zurück', back, 'back'),
-    h('h1', {textContent: plan.name}),
-    h('div', {className: 'row'},
-      h('div', {className: 'grow muted', textContent: `Pausenlänge: ${data.restSeconds || 90} s`}),
-      button('Ändern', () => {
-        const v = Number(ask('Pause in Sekunden', data.restSeconds || 90));
-        if (v > 0 && v <= 900) { data.restSeconds = Math.round(v); save(); render(); }
-      }, 'link'),
-      button('Plan umbenennen', () => {
+    h('div', {className: 'title'}, h('h1', {textContent: plan.name}),
+      iconButton('pen', 'Plan umbenennen', () => {
         const name = ask('Neuer Name des Plans', plan.name);
         if (name) { plan.name = name; save(); render(); }
-      }, 'link')),
+      })),
+    h('div', {className: 'row'}, button(`Pausenlänge: ${data.restSeconds || 90} s`, () => {
+      const v = Number(ask('Pause in Sekunden', data.restSeconds || 90));
+      if (v > 0 && v <= 900) { data.restSeconds = Math.round(v); save(); render(); }
+    })),
     plan.exercises.length > 1 && button('Reihenfolge ändern', () => { view.reorder = true; view.pick = null; render(); scrollTo(0, 0); }),
     plan.exercises.map(ex => exerciseCard(plan, ex)),
     addForm('Neue Übung', name => {
@@ -506,16 +537,8 @@ function historyView() {
         if (!confirm('Dieses Training wirklich löschen?')) return;
         data.workouts = data.workouts.filter(x => x.id !== w.id); save(); render();
       }, 'link del'))),
-    !filter && settingsCard(),
     !filter && backupCard()
   ];
-}
-
-function settingsCard() {
-  const box = h('input', {type: 'checkbox', checked: !!data.countWarmups, onchange: () => { data.countWarmups = box.checked; save(); }});
-  return h('div', {className: 'card'},
-    h('h2', {textContent: 'Einstellungen'}),
-    h('label', {className: 'row check'}, box, h('span', {textContent: 'Aufwärmsätze in Graph und Bestwert mitzählen'})));
 }
 
 function backupCard() {
