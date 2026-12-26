@@ -25,8 +25,7 @@ const lastValue = s => !s ? '–' : s.weight ? `${s.weight}×${s.reps}` : `${s.r
 const labels = sets => { let n = 0; return sets.map(s => s.warm ? 'A' : String(++n)); };
 const setList = sets => {
   const names = labels(sets);
-  return sets.map((s, i) => h('div', {className: s.warm ? 'muted' : ''}, `${names[i]}. ${setText(s)}`,
-    s.warm && h('span', {className: 'warmtext', textContent: ' · Aufwärmen'})));
+  return sets.map((s, i) => h('div', {className: s.warm ? 'warmtext' : ''}, `${names[i]}. ${setText(s)}`));
 };
 // Ohne die Einstellung zählen Aufwärmsätze nicht für Graph und Bestwert.
 const counted = list => data.countWarmups ? list
@@ -47,6 +46,27 @@ function h(tag, props = {}, ...children) {
   return el;
 }
 const button = (text, onclick, className = '') => h('button', {textContent: text, onclick, className, type: 'button'});
+// Schlichte Liniensymbole; die Farbe kommt vom Knopf.
+const ICONS = {
+  up: 'M12 19V5M6 11l6-6 6 6',
+  down: 'M12 5v14M6 13l6 6 6-6',
+  pen: 'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3',
+  bucket: 'M5 7a7 2.6 0 1 0 14 0a7 2.6 0 1 0-14 0M5 7l2 11c0 1.3 2.2 2.2 5 2.2s5-.9 5-2.2l2-11'
+};
+const svg = (tag, attrs, ...children) => {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const k in attrs) el.setAttribute(k, attrs[k]);
+  el.append(...children);
+  return el;
+};
+function iconButton(name, label, onclick, className = '') {
+  const el = button('', onclick, `icon ${className}`);
+  el.ariaLabel = el.title = label;
+  el.append(svg('svg', {viewBox: '0 0 24 24', width: 24, height: 24, fill: 'none', stroke: 'currentColor',
+    'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true'},
+    svg('path', {d: ICONS[name]})));
+  return el;
+}
 const show = next => { view = next; render(); scrollTo(0, 0); };
 
 // Jede Ebene bekommt einen Eintrag im Browser-Verlauf. So geht die Zurück-Geste
@@ -120,96 +140,121 @@ function metric(all) {
   return {weighted, unit: weighted ? 'kg' : 'Wdh.', of: x => Math.max(...x.sets.map(s => num(weighted ? s.weight : s.reps)))};
 }
 
-const RANGES = {30: '30 Tage', 91: '3 Monate', 365: '1 Jahr', 0: 'Gesamt'};
+const RANGES = {7: 'Woche', 30: '30 Tage', 91: '3 Monate', 365: '1 Jahr', 0: 'Gesamt'};
 
-// Zeitfenster: Seite 0 endet heute, jede weitere liegt eine Fensterlänge davor.
-function timeWindow(days, page) {
-  const end = new Date();
-  end.setHours(23, 59, 59, 999);
-  end.setDate(end.getDate() - page * days);
-  const start = new Date(end);
-  start.setDate(start.getDate() - days + 1);
-  start.setHours(0, 0, 0, 0);
-  return {start: start.getTime(), end: end.getTime()};
+// Kalendertage als fortlaufende Zahl, unabhängig von der Zeitumstellung.
+const dayNo = t => { const d = new Date(t); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5; };
+const dayText = (n, options) => new Date(n * 864e5).toLocaleDateString('de-DE', {timeZone: 'UTC', ...options});
+
+// Zeitfenster in Kalendertagen. Die Woche läuft von Montag bis Sonntag, die
+// übrigen Zeiträume enden heute; jede Seite liegt eine Fensterlänge davor.
+function timeWindow(days, page, firstDay) {
+  const today = dayNo(Date.now());
+  if (!days) return {first: Math.min(firstDay, today - 29), last: today};
+  const end = days === 7 ? today - (new Date().getDay() + 6) % 7 + 6 : today;
+  return {first: end - page * days - days + 1, last: end - page * days};
 }
 
-// Linie durch den Durchschnitt je Training, jeder Satz als eigener Punkt.
-function chart(shown, m) {
-  const svg = (tag, attrs, text) => {
-    const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
-    for (const k in attrs) el.setAttribute(k, attrs[k]);
-    if (text !== undefined) el.textContent = text;
-    return el;
-  };
+// Echte Zeitachse: Linie durch den Durchschnitt je Trainingstag, Sätze als Punkte.
+function chart(all, span, m) {
   const value = s => num(m.weighted ? s.weight : s.reps);
-  // Sätze ohne Gewicht würden in einer kg-Kurve als 0 kg erscheinen.
-  const points = shown.map(x => x.sets.filter(s => value(s)));
-  const values = points.flat().map(value);
-  let min = Math.min(...values), max = Math.max(...values);
+  // Mehrere Trainings an einem Tag teilen sich eine Spalte. Sätze ohne Gewicht
+  // würden in einer kg-Kurve als 0 kg erscheinen und fehlen deshalb.
+  const byDay = new Map();
+  all.forEach(x => {
+    const sets = x.sets.filter(s => value(s));
+    if (sets.length) byDay.set(dayNo(x.date), [...(byDay.get(dayNo(x.date)) || []), ...sets]);
+  });
+  const average = p => p.reduce((sum, s) => sum + value(s), 0) / p.length;
+  const trained = [...byDay].sort((a, b) => a[0] - b[0]).map(([n, sets]) => ({n, sets, mean: average(sets)}));
+  const shown = trained.filter(d => d.n >= span.first && d.n <= span.last);
+  // Die Linie läuft zum Training davor bzw. danach weiter, auch außerhalb des Fensters.
+  const before = trained.filter(d => d.n < span.first).at(-1), after = trained.find(d => d.n > span.last);
+  const path = [before, ...shown, after].filter(Boolean);
+  if (!shown.length && !before) return h('p', {className: 'muted', textContent: 'Keine Trainings in diesem Zeitraum.'});
+
+  const values = shown.flatMap(d => d.sets.map(value));
+  const reach = [...values, ...(before ? [before.mean] : []), ...(after ? [after.mean] : [])];
+  let min = Math.min(...reach), max = Math.max(...reach);
   const pad = (max - min) * 0.1 || 2.5;
   const distinct = [...new Set(values)].sort((a, b) => a - b);
   const close = distinct.some((v, i) => i && (v - distinct[i - 1]) / (max - min + 2 * pad) < 0.05);
-  const ticks = distinct.length <= 8 && !close ? distinct
+  const ticks = distinct.length && distinct.length <= 8 && !close ? distinct
     : [0, 1, 2, 3, 4].map(i => Math.round((min + i * (max - min) / 4) * 10) / 10);
   min -= pad; max += pad;
 
-  const W = 340, H = 360, left = 40, top = 22, bottom = 310;
-  const band = (W - left - 4) / shown.length;
-  const most = Math.max(...points.map(p => p.length));
-  const numbers = m.weighted && most * 19 <= band;
-  const radius = numbers ? 9 : Math.max(1.5, Math.min(4.5, band / most / 2));
-  const gap = numbers ? 19 : Math.min(10, (band - 2) / most);
-  const x = i => left + band * (i + 0.5);
+  const W = 340, H = 340, left = 40, right = 336, top = 22, bottom = 310;
+  const length = span.last - span.first + 1, band = (right - left) / length;
+  const x = n => left + band * (n - span.first + 0.5);
   const y = v => bottom - (v - min) / (max - min) * (bottom - top);
 
-  const root = svg('svg', {viewBox: `0 0 ${W} ${H}`, width: '100%', role: 'img', 'aria-label': `Verlauf über ${shown.length} Trainings in ${m.unit}`});
-  root.append(svg('text', {x: 0, y: 11, fill: '#9aa4b0', 'font-size': 11}, m.unit));
+  const root = svg('svg', {viewBox: `0 0 ${W} ${H}`, width: '100%', role: 'img', 'aria-label': `Verlauf mit ${shown.length} Trainingstagen in ${m.unit}`});
+  const text = (attrs, content) => svg('text', {fill: '#9aa4b0', 'font-size': 11, ...attrs}, content);
+  root.append(text({x: 0, y: 11}, m.unit));
+  // Ein helles Feld je Trainingstag, solange die Spalten breit genug sind.
+  if (length <= 31) shown.forEach(d => root.append(svg('rect', {class: 'field', x: x(d.n) - band * 0.45, y: 14,
+    width: band * 0.9, height: bottom - 10, rx: Math.min(8, band * 0.3), fill: '#2a323d'})));
   ticks.forEach(t => root.append(
-    svg('line', {x1: left, x2: W, y1: y(t), y2: y(t), stroke: '#333b46'}),
-    svg('text', {x: left - 5, y: y(t) + 4, fill: '#9aa4b0', 'font-size': 11, 'text-anchor': 'end'}, fmt(t))));
+    svg('line', {x1: left, x2: W, y1: y(t), y2: y(t), stroke: '#3a434f'}),
+    text({x: left - 5, y: y(t) + 4, 'text-anchor': 'end'}, fmt(t))));
 
-  const average = p => p.reduce((sum, s) => sum + value(s), 0) / p.length;
-  const line = points.map((p, i) => p.length ? `${x(i)},${y(average(p))}` : '').join(' ');
-  root.append(svg('polyline', {points: line, fill: 'none', stroke: '#3b82f6', 'stroke-width': 2.5}));
+  const line = svg('polyline', {points: path.map(d => `${x(d.n)},${y(d.mean)}`).join(' '), fill: 'none', stroke: '#3b82f6', 'stroke-width': 2.5});
+  // Ein eigenes <svg> schneidet die Linie an den Rändern der Zeichenfläche ab.
+  root.append(svg('svg', {x: left, y: 0, width: right - left, height: H, viewBox: `${left} 0 ${right - left} ${H}`}, line));
 
-  points.forEach((p, i) => p.forEach((s, k) => {
-    const cx = x(i) + (k - (p.length - 1) / 2) * gap, cy = y(value(s));
-    root.append(svg('circle', {cx, cy, r: radius, fill: s.warm ? '#f5c542' : '#8ab4f8'}));
-    if (numbers) root.append(svg('text', {x: cx, y: cy + 3.5, fill: '#111418', 'font-size': 10, 'font-weight': 700, 'text-anchor': 'middle'}, s.reps));
-  }));
-
-  // Datumsangaben schräg; bei sehr vielen Trainings wird nur jedes n-te beschriftet.
-  const step = Math.ceil(shown.length / 20);
-  const labelled = i => (shown.length - 1 - i) % step === 0;
-  const years = new Date(shown[0].date).getFullYear() !== new Date(shown.at(-1).date).getFullYear();
-  const short = t => new Date(t).toLocaleDateString('de-DE', {day: '2-digit', month: '2-digit', ...(years && {year: '2-digit'})});
-  shown.forEach((session, i) => {
-    if (labelled(i)) root.append(svg('text', {transform: `translate(${x(i) + 4},${bottom + 12}) rotate(-50)`, fill: '#9aa4b0', 'font-size': 10, 'text-anchor': 'end'}, short(session.date)));
+  const most = Math.max(1, ...shown.map(d => d.sets.length));
+  const numbers = length === 7 && m.weighted && most * 19 <= band;
+  shown.forEach(d => {
+    // In schmalen Spalten reicht ein Punkt je Gewicht und Satzart.
+    const dots = band >= 20 ? d.sets : [...new Map(d.sets.map(s => [`${value(s)}${!!s.warm}`, s])).values()];
+    const gap = band >= 20 ? (numbers ? 19 : Math.min(11, (band - 4) / dots.length)) : 0;
+    const radius = numbers ? 9 : band >= 20 ? Math.min(5, Math.max(2.5, gap / 2)) : Math.max(1.8, Math.min(4, band / 2));
+    dots.forEach((s, k) => {
+      const cx = x(d.n) + (k - (dots.length - 1) / 2) * gap, cy = y(value(s));
+      root.append(svg('circle', {cx, cy, r: radius, fill: s.warm ? '#f5c542' : '#8ab4f8', stroke: '#111418', 'stroke-width': radius > 3 ? 1 : 0}));
+      if (numbers) root.append(text({x: cx, y: cy + 3.5, fill: '#111418', 'font-size': 10, 'font-weight': 700, 'text-anchor': 'middle'}, s.reps));
+    });
   });
+
+  // Beschriftung: Wochentage, Montage oder Monatsanfänge, je nach Zeitraum.
+  const label = (n, content) => root.append(text({x: x(n), y: bottom + 20, 'text-anchor': 'middle', 'font-size': 10}, content));
+  const calendar = Array.from({length}, (_, i) => span.first + i);
+  if (length === 7) calendar.forEach(n => label(n, dayText(n, {weekday: 'short'}).replace('.', '')));
+  else if (length <= 100) calendar.filter(n => new Date(n * 864e5).getUTCDay() === 1)
+    .filter((_, i) => length <= 45 || i % 2 === 0)
+    .forEach(n => { if (x(n) < W - 14) label(n, dayText(n, {day: '2-digit', month: '2-digit'})); });
+  else {
+    const months = calendar.filter(n => new Date(n * 864e5).getUTCDate() === 1);
+    const step = Math.ceil(36 / (band * 30.4));
+    const years = length > 366;
+    months.filter((_, i) => i % step === 0).forEach(n => {
+      if (x(n) < W - 14) label(n, dayText(n, years ? {month: '2-digit', year: '2-digit'} : {month: 'short'}));
+    });
+  }
 
   const popup = h('div', {className: 'popup', hidden: true});
   const box = h('div', {className: 'chart'});
   box.append(root, popup);
-  // Stehen die Zahlen nicht an den Punkten, zeigt ein Tipp die Wiederholungen.
-  if (!numbers && m.weighted) {
-    let open = -1;
-    root.onclick = e => {
-      const at = root.createSVGPoint();
-      at.x = e.clientX; at.y = e.clientY;
-      const px = at.matrixTransform(root.getScreenCTM().inverse()).x;
-      const i = Math.max(0, Math.min(shown.length - 1, Math.floor((px - left) / band)));
-      open = open === i ? -1 : i;
-      popup.hidden = open < 0;
-      if (open < 0) return;
-      popup.replaceChildren(
-        ...(labelled(i) ? [] : [h('div', {className: 'muted', textContent: day(shown[i].date)})]),
-        ...labels(shown[i].sets).map((n, k) => h('div', {textContent: `${n === 'A' ? 'Aufwärmen' : 'Satz ' + n}: ${shown[i].sets[k].reps} Wdh.`})));
-      popup.style.left = popup.style.right = '';
-      const share = x(i) / W * 100;
-      if (share < 50) popup.style.left = share + '%';
-      else popup.style.right = 100 - share + '%';
-    };
-  }
+  // Ein Tipp auf die Spalte zeigt Datum und Wiederholungen.
+  let open = null;
+  root.onclick = e => {
+    const at = root.createSVGPoint();
+    at.x = e.clientX; at.y = e.clientY;
+    const px = at.matrixTransform(root.getScreenCTM().inverse()).x;
+    const near = shown.reduce((best, d) => !best || Math.abs(x(d.n) - px) < Math.abs(x(best.n) - px) ? d : best, null);
+    const hit = near && Math.abs(x(near.n) - px) <= Math.max(band / 2, 12) ? near : null;
+    open = hit && open !== hit ? hit : null;
+    popup.hidden = !open;
+    if (!open) return;
+    popup.replaceChildren(
+      h('div', {className: 'muted', textContent: dayText(open.n, {weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric'})}),
+      ...labels(open.sets).map((n, k) => h('div', {className: n === 'A' ? 'warmtext' : '',
+        textContent: `${n === 'A' ? 'Aufwärmen' : 'Satz ' + n}: ${open.sets[k].reps} Wdh.`})));
+    popup.style.left = popup.style.right = '';
+    const share = x(open.n) / W * 100;
+    if (share < 50) popup.style.left = share + '%';
+    else popup.style.right = 100 - share + '%';
+  };
   return box;
 }
 
@@ -218,22 +263,21 @@ function progressCard(name) {
   if (!all.length) return null;
   const m = metric(all);
   const days = view.days ?? 30, page = view.page || 0;
-  const span = days ? timeWindow(days, page) : null;
-  const shown = span ? all.filter(x => x.date >= span.start && x.date <= span.end) : all;
-  const date = t => new Date(t).toLocaleDateString('de-DE', {day: '2-digit', month: '2-digit', year: 'numeric'});
+  const span = timeWindow(days, page, dayNo(all[0].date));
+  const date = n => dayText(n, {day: '2-digit', month: '2-digit', year: 'numeric'});
   const range = (d, p) => { view.days = d; view.page = p; render(); };
   const arrow = (text, label, target, off) => Object.assign(button(text, () => range(days, target)), {ariaLabel: label, disabled: off});
   const select = h('select', {ariaLabel: 'Zeitraum', onchange: e => range(Number(e.target.value), 0)},
-    [30, 91, 365, 0].map(d => h('option', {value: d, textContent: RANGES[d], selected: d === days})));
+    [7, 30, 91, 365, 0].map(d => h('option', {value: d, textContent: RANGES[d], selected: d === days})));
   return h('div', {className: 'card'},
     h('h2', {textContent: m.weighted ? 'Gewicht je Satz' : 'Wiederholungen je Satz'}),
     h('div', {textContent: `Bestwert: ${fmt(Math.max(...all.map(m.of)))} ${m.unit}`}),
     h('div', {className: 'row'},
-      span && arrow('‹', 'Früher', page + 1, false),
+      days !== 0 && arrow('‹', 'Früher', page + 1, false),
       h('div', {className: 'grow'}, select),
-      span && arrow('›', 'Später', page - 1, page === 0)),
-    span && h('div', {className: 'muted', textContent: `${date(span.start)} bis ${date(span.end)}`}),
-    shown.length ? chart(shown, m) : h('p', {className: 'muted', textContent: 'Keine Trainings in diesem Zeitraum.'}));
+      days !== 0 && arrow('›', 'Später', page - 1, page === 0)),
+    days !== 0 && h('div', {className: 'muted', textContent: `${date(span.first)} bis ${date(span.last)}`}),
+    chart(all, span, m));
 }
 
 // Pausentimer: rechnet mit der Endzeit, stimmt also auch nach Bildschirmsperre.
@@ -306,10 +350,14 @@ function exerciseCard(plan, ex) {
     ariaLabel: `${ex.name}, Satz ${i + 1}, ${key === 'weight' ? 'Gewicht' : 'Wiederholungen'}`,
     oninput: e => { sets[i][key] = e.target.value; save(); }
   });
+  const picking = view.pick === ex.id && sets.length > 1;
+  const remove = i => { sets.splice(i, 1); view.pick = null; redraw(); };
   return h('div', {className: 'card'},
     h('h2', {textContent: ex.name}),
+    picking && h('div', {className: 'deltext', textContent: 'Welchen Satz löschen? Antippen.'}),
     h('div', {className: 'muted', textContent: last ? `Links: zuletzt am ${day(last.date)}` : 'Noch kein Eintrag'}),
-    sets.map((s, i) => h('div', {className: 'row'},
+    sets.map((s, i) => h('div', picking ? {className: 'row pick', role: 'button', tabIndex: 0,
+      ariaLabel: `Satz ${names[i]} löschen`, onclick: () => remove(i)} : {className: 'row'},
       warmButton(s, names[i], redraw),
       last && h('span', {className: 'last', textContent: lastValue(matching(last.sets, sets, i))}),
       field(i, 'weight', 'kg', 'decimal'),
@@ -327,31 +375,27 @@ function exerciseCard(plan, ex) {
       }),
       button('Pause', () => rest(data.restSeconds || 90))),
     h('div', {className: 'row'},
-      button('+ Satz', () => { const p = sets.at(-1); sets.push({weight: p ? p.weight : '', reps: ''}); save(); render(); }),
-      sets.length > 1 && button('− Satz', () => {
-        const s = sets.at(-1);
-        if ((s.weight || s.reps) && !confirm('Den letzten Satz mit seinen Eingaben löschen?')) return;
-        sets.pop(); save(); render();
-      }),
+      !picking && button('+ Satz', () => { const p = sets.at(-1); sets.push({weight: p ? p.weight : '', reps: ''}); save(); render(); }),
+      sets.length > 1 && button(picking ? 'Abbrechen' : 'Satz löschen', () => { view.pick = picking ? null : ex.id; render(); }),
       h('div', {className: 'grow'})),
     h('div', {className: 'row'},
-      plan.exercises.indexOf(ex) > 0 && button('↑ Nach oben', () => {
+      plan.exercises.indexOf(ex) > 0 && iconButton('up', 'Übung nach oben', () => {
         const i = plan.exercises.indexOf(ex);
         plan.exercises.splice(i - 1, 2, ex, plan.exercises[i - 1]); save(); render();
-      }, 'link'),
-      button('Umbenennen', () => {
+      }),
+      iconButton('pen', 'Übung umbenennen', () => {
         const name = ask('Neuer Name der Übung', ex.name);
         if (!name || name === ex.name) return;
         if (plan.exercises.some(x => x !== ex && same(x.name, name))) return alert('Diese Übung ist schon im Plan.');
         if (!same(name, ex.name) && sessions(name).length && !confirm(`Für „${name}“ gibt es schon eine Historie. Zusammenlegen?`)) return;
         rename(ex.name, name); save(); render();
-      }, 'link'),
+      }),
       h('div', {className: 'grow'}),
-      button('Entfernen', () => {
+      iconButton('bucket', 'Übung entfernen', () => {
         if (!confirm(`„${ex.name}“ aus dem Plan entfernen? Die Historie bleibt.`)) return;
         plan.exercises = plan.exercises.filter(x => x.id !== ex.id);
         delete draft[ex.id]; save(); render();
-      }, 'link del')));
+      }, 'del')));
 }
 
 function finish(plan) {
@@ -379,8 +423,27 @@ function finish(plan) {
   save(); go({name: 'history', records});
 }
 
+// Kompakte Liste nur mit den Namen, um die Übungen zu verschieben.
+function reorderView(plan) {
+  const move = (i, to) => {
+    const list = plan.exercises;
+    [list[i], list[to]] = [list[to], list[i]];
+    save(); render();
+  };
+  const done = () => { view.reorder = false; render(); scrollTo(0, 0); };
+  return [
+    h('h1', {textContent: 'Reihenfolge'}),
+    h('div', {className: 'card'}, plan.exercises.map((ex, i) => h('div', {className: 'row'},
+      h('div', {className: 'grow', textContent: ex.name}),
+      Object.assign(iconButton('up', `${ex.name} nach oben`, () => move(i, i - 1)), {disabled: i === 0}),
+      Object.assign(iconButton('down', `${ex.name} nach unten`, () => move(i, i + 1)), {disabled: i === plan.exercises.length - 1})))),
+    button('Fertig', done, 'main')
+  ];
+}
+
 function planView() {
   const plan = data.plans.find(p => p.id === view.id);
+  if (view.reorder) return reorderView(plan);
   return [
     button('‹ Zurück', back, 'back'),
     h('h1', {textContent: plan.name}),
@@ -394,6 +457,7 @@ function planView() {
         const name = ask('Neuer Name des Plans', plan.name);
         if (name) { plan.name = name; save(); render(); }
       }, 'link')),
+    plan.exercises.length > 1 && button('Reihenfolge ändern', () => { view.reorder = true; view.pick = null; render(); scrollTo(0, 0); }),
     plan.exercises.map(ex => exerciseCard(plan, ex)),
     addForm('Neue Übung', name => {
       if (plan.exercises.some(x => same(x.name, name))) return alert('Diese Übung ist schon im Plan.');
