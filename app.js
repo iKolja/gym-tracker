@@ -21,12 +21,29 @@ const setText = s => (s.weight ? s.weight + ' kg' : 'Körpergewicht') + ' × ' +
 const lastValue = s => !s ? '–' : s.weight ? `${s.weight}×${s.reps}` : `${s.reps} Wdh.`;
 
 // Ein Satz pro Zeile.
-const setList = sets => sets.map((s, i) => h('div', {textContent: `${i + 1}. ${setText(s)}`}));
+// Aufwärmsätze heißen „A“, die übrigen Sätze zählen ab 1.
+const labels = sets => { let n = 0; return sets.map(s => s.warm ? 'A' : String(++n)); };
+const setList = sets => {
+  const names = labels(sets);
+  return sets.map((s, i) => h('div', {className: s.warm ? 'muted' : ''}, `${names[i]}. ${setText(s)}`,
+    s.warm && h('span', {className: 'warmtext', textContent: ' · Aufwärmen'})));
+};
+// Ohne die Einstellung zählen Aufwärmsätze nicht für Graph und Bestwert.
+const counted = list => data.countWarmups ? list
+  : list.map(x => ({...x, sets: x.sets.filter(s => !s.warm)})).filter(x => x.sets.length);
+// Der Satz aus der Liste, der an gleicher Stelle derselben Art steht.
+const matching = (list, sets, i) => list.filter(s => !s.warm === !sets[i].warm)[sets.slice(0, i).filter(s => !s.warm === !sets[i].warm).length];
+
+// Knopf „Aufwärmsatz an/aus“ und Knopf zum Hochschieben eines Satzes.
+const warmButton = (s, label, done) => Object.assign(button(label, () => { s.warm = !s.warm; done(); }, s.warm ? 'num warm' : 'num'),
+  {ariaLabel: `Satz ${label}: Aufwärmsatz an oder aus`, ariaPressed: String(!!s.warm)});
+const upButton = (sets, i, done) => Object.assign(button('↑', () => { [sets[i - 1], sets[i]] = [sets[i], sets[i - 1]]; done(); }, 'up'),
+  {ariaLabel: 'Satz nach oben schieben', disabled: i === 0});
 
 // Baut ein Element; Texte landen immer als Text im DOM, nie als HTML.
 function h(tag, props = {}, ...children) {
   const el = Object.assign(document.createElement(tag), props);
-  el.append(...children.flat(Infinity).filter(c => c !== null && c !== false));
+  el.append(...children.flat(Infinity).filter(c => c !== undefined && c !== null && c !== false));
   return el;
 }
 const button = (text, onclick, className = '') => h('button', {textContent: text, onclick, className, type: 'button'});
@@ -82,7 +99,7 @@ function cleanSets(sets) {
     const weight = s.weight.trim().replace(',', '.'), reps = s.reps.trim();
     if (!reps) continue;
     if (!/^[1-9]\d*$/.test(reps) || (weight && !/^\d+(\.\d+)?$/.test(weight))) return null;
-    out.push({weight: Number(weight) ? fmt(Number(weight)) : '', reps});
+    out.push({weight: Number(weight) ? fmt(Number(weight)) : '', reps, ...(s.warm && {warm: true})});
   }
   return out;
 }
@@ -157,7 +174,7 @@ function chart(shown, m) {
 
   points.forEach((p, i) => p.forEach((s, k) => {
     const cx = x(i) + (k - (p.length - 1) / 2) * gap, cy = y(value(s));
-    root.append(svg('circle', {cx, cy, r: radius, fill: '#8ab4f8'}));
+    root.append(svg('circle', {cx, cy, r: radius, fill: s.warm ? '#f5c542' : '#8ab4f8'}));
     if (numbers) root.append(svg('text', {x: cx, y: cy + 3.5, fill: '#111418', 'font-size': 10, 'font-weight': 700, 'text-anchor': 'middle'}, s.reps));
   }));
 
@@ -186,7 +203,7 @@ function chart(shown, m) {
       if (open < 0) return;
       popup.replaceChildren(
         ...(labelled(i) ? [] : [h('div', {className: 'muted', textContent: day(shown[i].date)})]),
-        ...shown[i].sets.map((s, k) => h('div', {textContent: `Satz ${k + 1}: ${s.reps} Wdh.`})));
+        ...labels(shown[i].sets).map((n, k) => h('div', {textContent: `${n === 'A' ? 'Aufwärmen' : 'Satz ' + n}: ${shown[i].sets[k].reps} Wdh.`})));
       popup.style.left = popup.style.right = '';
       const share = x(i) / W * 100;
       if (share < 50) popup.style.left = share + '%';
@@ -197,7 +214,7 @@ function chart(shown, m) {
 }
 
 function progressCard(name) {
-  const all = sessions(name);
+  const all = counted(sessions(name));
   if (!all.length) return null;
   const m = metric(all);
   const days = view.days ?? 30, page = view.page || 0;
@@ -252,10 +269,11 @@ function editView() {
     copy.map(e => h('div', {className: 'card'},
       h('h2', {textContent: e.name}),
       e.sets.map((s, i) => h('div', {className: 'row'},
-        h('span', {textContent: i + 1 + '.'}),
+        warmButton(s, labels(e.sets)[i], render),
         ['weight', 'reps'].map(key => h('input', {value: s[key], placeholder: key === 'weight' ? 'kg' : 'Wdh.',
           ariaLabel: `${e.name}, Satz ${i + 1}, ${key === 'weight' ? 'Gewicht' : 'Wiederholungen'}`,
-          inputMode: key === 'weight' ? 'decimal' : 'numeric', oninput: ev => { s[key] = ev.target.value; }})))))),
+          inputMode: key === 'weight' ? 'decimal' : 'numeric', oninput: ev => { s[key] = ev.target.value; }})),
+        e.sets.length > 1 && upButton(e.sets, i, render))))),
     h('p', {className: 'muted', textContent: 'Wiederholungen leeren, um einen Satz zu löschen.'}),
     button('Änderungen speichern', () => {
       const next = copy.map(e => ({name: e.name, sets: cleanSets(e.sets)}));
@@ -281,7 +299,8 @@ function plansView() {
 function exerciseCard(plan, ex) {
   const draft = data.drafts[plan.id] ||= {};
   const last = lastSets(ex.name);
-  const sets = draft[ex.id] ||= Array.from({length: last ? last.sets.length : 1}, () => ({weight: '', reps: ''}));
+  const sets = draft[ex.id] ||= last ? last.sets.map(s => ({weight: '', reps: '', ...(s.warm && {warm: true})})) : [{weight: '', reps: ''}];
+  const names = labels(sets), redraw = () => { save(); render(); };
   const field = (i, key, placeholder, mode) => h('input', {
     value: sets[i][key], placeholder, inputMode: mode,
     ariaLabel: `${ex.name}, Satz ${i + 1}, ${key === 'weight' ? 'Gewicht' : 'Wiederholungen'}`,
@@ -291,15 +310,18 @@ function exerciseCard(plan, ex) {
     h('h2', {textContent: ex.name}),
     h('div', {className: 'muted', textContent: last ? `Links: zuletzt am ${day(last.date)}` : 'Noch kein Eintrag'}),
     sets.map((s, i) => h('div', {className: 'row'},
-      h('span', {textContent: i + 1 + '.'}),
-      last && h('span', {className: 'last', textContent: lastValue(last.sets[i])}),
+      warmButton(s, names[i], redraw),
+      last && h('span', {className: 'last', textContent: lastValue(matching(last.sets, sets, i))}),
       field(i, 'weight', 'kg', 'decimal'),
-      field(i, 'reps', 'Wdh.', 'numeric'))),
+      field(i, 'reps', 'Wdh.', 'numeric'),
+      sets.length > 1 && upButton(sets, i, redraw))),
     h('div', {className: 'row'},
       last && button('Wie letztes Mal', () => {
-        last.sets.forEach((s, i) => {
-          sets[i] ||= {weight: '', reps: ''};
-          if (!sets[i].weight && !sets[i].reps) sets[i] = {...s};
+        // Noch nichts eingetragen: letztes Training samt Reihenfolge übernehmen.
+        if (sets.every(s => !s.weight && !s.reps)) sets.splice(0, sets.length, ...last.sets.map(s => ({...s})));
+        else sets.forEach((s, i) => {
+          const before = matching(last.sets, sets, i);
+          if (before && !s.weight && !s.reps) sets[i] = {...before};
         });
         save(); render();
       }),
@@ -346,10 +368,10 @@ function finish(plan) {
   if (!entries.length) return alert('Trage zuerst bei mindestens einem Satz die Wiederholungen ein.');
   if (incomplete && !confirm('Sätze ohne Wiederholungen werden nicht gespeichert. Trotzdem speichern?')) return;
   const records = entries.filter(e => {
-    const before = sessions(e.name);
-    if (!before.length) return false;
-    const m = metric([...before, e]);
-    return m.of(e) > Math.max(...before.map(m.of));
+    const before = counted(sessions(e.name)), [now] = counted([e]);
+    if (!before.length || !now) return false;
+    const m = metric([...before, now]);
+    return m.of(now) > Math.max(...before.map(m.of));
   }).map(e => e.name);
   data.workouts.push({id: id(), date: Date.now(), plan: plan.name, entries});
   rest(0);
@@ -420,8 +442,16 @@ function historyView() {
         if (!confirm('Dieses Training wirklich löschen?')) return;
         data.workouts = data.workouts.filter(x => x.id !== w.id); save(); render();
       }, 'link del'))),
+    !filter && settingsCard(),
     !filter && backupCard()
   ];
+}
+
+function settingsCard() {
+  const box = h('input', {type: 'checkbox', checked: !!data.countWarmups, onchange: () => { data.countWarmups = box.checked; save(); }});
+  return h('div', {className: 'card'},
+    h('h2', {textContent: 'Einstellungen'}),
+    h('label', {className: 'row check'}, box, h('span', {textContent: 'Aufwärmsätze in Graph und Bestwert mitzählen'})));
 }
 
 function backupCard() {

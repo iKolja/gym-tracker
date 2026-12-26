@@ -41,7 +41,12 @@ summary{cursor:pointer;position:relative;padding-right:28px;min-height:44px}
 summary::-webkit-details-marker{display:none}summary{list-style:none}
 summary::after{content:'▸';position:absolute;right:4px;top:8px;font-size:20px;color:#9aa4b0}
 details[open]>summary::after{content:'▾'}details[open]>summary{margin-bottom:8px}
-.row>.last{flex:0 0 66px;font-size:14px;color:#9aa4b0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row>.num{flex:0 0 38px;padding:0;font-weight:700}
+.num.warm{color:#f5c542;border-color:#f5c542}.warmtext{color:#f5c542}
+.row>.up{flex:0 0 32px;padding:0}
+.row>input{flex:1;min-width:0;padding:8px}
+.row{gap:6px}.check{min-height:44px}.check input{width:22px;height:22px;min-height:0;flex:none}
+.row>.last{flex:0 0 60px;font-size:14px;color:#9aa4b0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 nav button{flex:1}nav button.on{border-color:#3b82f6}
 </style>
 </head>
