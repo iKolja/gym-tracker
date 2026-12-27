@@ -1,3 +1,136 @@
+// Das Design steht hier und nicht in index.html, damit App und Aussehen
+// immer aus derselben Version stammen.
+document.head.append(Object.assign(document.createElement('style'), {textContent: String.raw`
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+html,body{overscroll-behavior-y:contain}
+body{margin:0;background:#111418;color:#eef1f4;font:16px/1.4 system-ui,sans-serif;
+  padding:env(safe-area-inset-top) 16px calc(90px + env(safe-area-inset-bottom))}
+main{max-width:520px;margin:auto}
+h1{font-size:24px;overflow-wrap:anywhere}h2{font-size:17px;margin:0 0 8px;overflow-wrap:anywhere}
+.card{background:#1b2027;border-radius:12px;padding:14px;margin:12px 0}
+button,input,select{font:inherit;border-radius:8px;border:1px solid #333b46;background:#252c35;color:inherit;min-height:44px;padding:8px 12px}
+input{width:100%;min-width:0;background:#111418}
+button.main{background:#3b82f6;border-color:#3b82f6;color:#fff;font-weight:600;width:100%}
+button.link{background:none;border:0;padding:4px 0;min-height:36px;color:#8ab4f8;text-align:left}
+button.del{color:#f28b82}
+.row{display:flex;gap:8px;align-items:center;margin:8px 0}
+.row>.grow{flex:1;min-width:0;overflow-wrap:anywhere}
+.muted{color:#9aa4b0;font-size:14px}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;background:#1b2027;
+  padding:10px 16px calc(10px + env(safe-area-inset-bottom))}
+.wrap{flex-wrap:wrap}
+#rest{position:fixed;left:16px;right:16px;bottom:calc(76px + env(safe-area-inset-bottom));background:#3b82f6;color:#fff;font-weight:600}
+body:has(#rest:not([hidden])){padding-bottom:calc(140px + env(safe-area-inset-bottom))}
+button.plan{display:block;width:100%;border:0;background:#1b2027;text-align:left;min-height:72px;overflow-wrap:anywhere}
+button:disabled{opacity:.35}
+.chart{position:relative;margin-top:8px}.chart svg{display:block}
+.popup{position:absolute;top:0;background:#252c35;border:1px solid #3b82f6;border-radius:8px;padding:8px 10px;font-size:14px;white-space:nowrap}
+.popup[hidden]{display:none}
+button.back{min-height:48px;padding:10px 18px;margin-top:12px;font-size:17px;color:#8ab4f8}
+summary{cursor:pointer;position:relative;padding-right:28px;min-height:44px}
+summary::-webkit-details-marker{display:none}summary{list-style:none}
+summary::after{content:'▸';position:absolute;right:4px;top:8px;font-size:20px;color:#9aa4b0}
+details[open]>summary::after{content:'▾'}details[open]>summary{margin-bottom:8px}
+.row>.num{flex:0 0 38px;padding:0;font-weight:700}
+.num.warm{color:#f5c542;border-color:#f5c542}.warmtext{color:#f5c542}
+.row>.up{flex:0 0 32px;padding:0}
+.fields{display:flex;flex-wrap:wrap;gap:6px;flex:1;min-width:0}
+.field{position:relative;flex:1 1 64px;width:64px;min-width:0;container-type:inline-size}.field>input{width:100%;padding:8px}
+.field>i,.tf>i{font-style:normal;font-size:13px;color:#6b7280;pointer-events:none}
+.field>i{position:absolute;right:8px;top:50%;transform:translateY(-50%)}
+.field>input:not(:placeholder-shown){padding-right:38px}.field>input:placeholder-shown~i,.tf.empty>i{display:none}
+.tf{flex:1 1 76px;width:76px;min-width:0;display:flex;align-items:center;justify-content:center;border:1px solid #333b46;border-radius:8px;background:#111418;container-type:inline-size}
+.tf>input{flex:1;width:0;min-height:42px;border:0;background:none;padding:0 2px;text-align:right;font-variant-numeric:tabular-nums}.tf>input~input{text-align:left}
+.tf>input:focus{outline:none;background:#3b82f644}.tf>b{font-weight:600}.tf>i{padding-right:6px}
+.tf.running{border-color:#3b82f6}
+@container (max-width:80px){.field>i{display:none}.field>input:not(:placeholder-shown){padding-right:8px}}
+@container (max-width:100px){.tf>i{display:none}}
+.row>.watch.icon{flex:0 0 36px;width:36px;border-color:#333b46;background:#252c35}.row>.watch.icon.on{background:#3b82f6;border-color:#3b82f6;color:#fff}.watch.on path{fill:currentColor}
+.seg{display:inline-flex;gap:2px;padding:2px;margin-top:10px;border:1px solid #333b46;border-radius:9px;background:#111418}
+.seg>button{min-height:32px;padding:2px 12px;border:0;border-radius:7px;background:none;color:#9aa4b0;font-size:13px}.seg>button.on{background:#3b82f6;color:#fff}
+.grow>button{width:100%}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 12px}.chip{padding:8px 12px;font-size:14px}.chip.on{background:#3b82f6;border-color:#3b82f6;color:#fff}
+.picker{margin:12px 0}.picker[hidden]{display:none}
+.bubble.range{width:170px;padding:4px 0}.range button{display:flex;justify-content:space-between;width:100%;border:0;background:none;padding:8px 14px;font-size:15px}
+.range button.on{color:#8ab4f8;font-weight:600}.range button.on::after{content:'✓'}
+.row{gap:6px}
+.row>.last{flex:0 0 60px;font-size:14px;color:#9aa4b0;overflow-wrap:anywhere}
+button.icon{display:grid;place-items:center;flex:0 0 48px;width:48px;padding:0;color:#8ab4f8;background:none}
+button.icon.del{color:#f28b82}
+.row.pick{cursor:pointer;background:#252c35;border-radius:10px;padding:4px;scroll-margin-bottom:100px}.row.pick>*{pointer-events:none}
+.row.pick>.up{visibility:hidden;position:relative;opacity:1}
+.row.pick>.up::after{content:'✕';visibility:visible;position:absolute;inset:0;display:grid;place-items:center;color:#f28b82}
+.deltext{font-size:15px}
+.title{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.title>.icon{flex:0 0 48px}
+.title>h1,.title>h2{flex:1;min-width:0;margin:0}main>.title{margin:16px 0 8px}
+.toggle{position:relative;display:flex;align-items:center;gap:2px}
+.toggle .num{width:38px;padding:0;font-weight:700}
+.toggle label{display:grid;place-items:center;min-width:40px;min-height:44px}
+.toggle input{width:22px;height:22px;min-height:0;padding:0;margin:0}
+.toggle .popup{top:48px;right:0;z-index:1;border-color:#f5c542}
+button.add{display:grid;place-items:center;flex:0 0 88px;color:#8ab4f8}
+.row.tools>.icon{flex-basis:42px;width:42px}
+.num>svg{display:none}
+.row.pr{position:relative;border-radius:8px;background:#4ade8012;box-shadow:0 0 0 4px #4ade8012;outline:1px solid #4ade80;outline-offset:4px;margin:14px 0}
+.row.pr::after{content:'PR';position:absolute;top:-13px;right:44px;background:#4ade80;color:#111418;font-size:11px;font-weight:800;line-height:1;border-radius:6px;padding:3px 8px}
+.row.pr>.num{font-size:0;background:none;border-color:transparent;color:#4ade80;display:grid;place-items:center}
+.row.pr>.num>svg{display:block;width:26px;height:26px}
+.field>input.hit,.tf.hit{border:2px solid #4ade80;background:#14532d;font-weight:800}
+.swipe,.chart svg{touch-action:pan-y}
+button.plan .muted{margin-top:4px}
+button.plan.running{box-shadow:inset 4px 0 0 #3b82f6}
+.dim{filter:blur(1.5px);opacity:.5}body.picking{cursor:pointer}
+/* Ohne Aufleuchten beim Antippen der Fläche. */
+body.picking,.overlay{-webkit-tap-highlight-color:transparent}
+button.cancel{display:block;width:100%;min-height:44px;margin:2px 0 6px;border:0;background:none;color:#8ab4f8;scroll-margin-bottom:100px}
+button.withicon{display:flex;align-items:center;gap:8px}
+.overlay{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;padding:20px;background:#0000008c;overflow:auto}
+.dialog{width:100%;max-width:300px;margin:auto;background:#1b2027;border:1px solid #333b46;border-radius:16px;padding:14px}
+.dialog h2{font-size:16px;margin:0 0 10px}.dialog p{margin:0 0 8px;font-size:14px;color:#9aa4b0}
+.dialog>input{display:block;width:100%;min-height:44px}.dialog>input:focus{outline:none;border-color:#3b82f6}
+.actions{display:flex;flex-direction:row-reverse;gap:8px;margin-top:6px}
+.actions>button,.actions>button.main{width:auto;border:0;background:none;color:#8ab4f8;font-weight:400}
+.actions>button.main{font-weight:600}.actions>button.red{color:#f28b82;font-weight:600}
+/* Deutlich warnend: nur wenn viele Daten verloren gehen. */
+body:has(.dialog.danger) :is(main,nav,#rest){filter:blur(3px);opacity:.45}
+.overlay:has(.danger){background:#0006}
+.dialog.danger{max-width:420px;border:2px solid #ff6b6b;padding:18px;box-shadow:0 12px 40px #000a}
+.danger h2{font-size:19px}.danger p{font-size:16px;color:inherit}
+.danger .actions{display:block}
+.danger .actions>button{display:block;width:100%;min-height:50px;margin-top:10px;border:1px solid #333b46;background:#252c35;color:inherit;font-weight:400}
+.danger .actions>button.red{background:#d64545;border-color:#d64545;color:#fff;font-weight:700}
+.danger .actions>button.apart{margin-top:22px}
+.overlay.clear,.overlay.clear:has(.danger){background:none;padding:0;display:block}
+.bubble{position:fixed;width:max-content;max-width:min(260px,calc(100vw - 24px));background:#2b333e;border:1px solid #3d4654;border-radius:10px;padding:6px 12px;font-size:14px;box-shadow:0 6px 18px #0008}
+.bubble .record{min-width:200px}
+.hint{display:flex;align-items:center;gap:4px;padding:6px 6px 6px 14px}.hint>.grow{flex:1;min-width:0}
+.hint>button{border:0;background:none}.hint>.save{color:#8ab4f8;font-weight:600}.hint>.close{color:#9aa4b0}
+.topbar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px}
+.topbar>button.back{margin-top:0}.topbar>button.main{width:auto;min-height:48px}
+button.wipe{display:block;width:100%;min-height:48px;margin:20px 0 8px;background:none;border-color:#ff6b6b;color:#ff8a80}
+.week{display:flex;margin-top:10px}
+.weekday{flex:1;min-width:0;text-align:center;font-size:12px;color:#9aa4b0}
+.weekday.today{color:#eef1f4;font-weight:700}
+.dot{box-sizing:border-box;width:30px;height:30px;margin:8px auto 2px;border-radius:50%;border:2px solid #333c48}
+.dot.on{border:0;background:#3b82f6}
+.today>.dot:not(.star){outline:2px solid #eef1f4;outline-offset:2px}
+button.dot.star{display:grid;place-items:center;min-height:0;padding:0;border:0;background:none;color:#4ade80;overflow:visible}
+.dot.star>svg{width:44px;height:44px;stroke-width:1.4;margin:-7px}
+.record{display:flex;gap:8px;align-items:center;margin:6px 0}.record>.grow{flex:1;min-width:0;text-align:left;overflow-wrap:anywhere}
+.record>svg{flex:none;width:20px;height:20px;color:#4ade80}.record>b{color:#4ade80;font-weight:400;white-space:nowrap}
+button.plain{display:block;width:100%;border:0;background:none;padding:0;min-height:40px}
+details.card{position:relative}
+details.card[open]{min-height:178px}
+div.card>.corner{position:absolute;right:12px;top:12px}
+details.card>.corner{position:absolute;right:12px;top:60px}
+.card>.foot{position:absolute;right:12px;bottom:12px}
+div.card:has(>.corner){position:relative;min-height:70px}
+.card:has(>.corner)>.entry{padding-right:56px}
+nav button{flex:1}nav button.on{border-color:#3b82f6}
+`}));
+
 const KEY = 'gym-data-v1';
 const empty = () => ({plans: [], workouts: [], drafts: {}});
 let data = load();
@@ -28,7 +161,7 @@ function setType(name, type) {
 }
 const FIELDS = ['weight', 'reps', 'dist', 'time'];
 const FIELD_NAMES = {weight: 'Gewicht', reps: 'Wiederholungen', dist: 'Distanz', time: 'Zeit'};
-const filled = s => FIELDS.some(k => s[k]);
+const filled = s => FIELDS.some(k => s[k]) || !!s.started;
 // Die Felder, die die Übung erfasst, dazu alles, was im Satz schon steht.
 const fieldsOf = (type, sets = []) => FIELDS.filter(k => type[k] || sets.some(s => s[k]));
 const placeholder = (type, key) => key === 'weight' ? (type.weight === 'extra' ? '+ kg' : type.weight === 'assist' ? '− kg' : 'kg')
@@ -90,6 +223,8 @@ const ICONS = {
   down: 'M12 5v14M6 13l6 6 6-6',
   pen: 'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3',
   plus: 'M12 5v14M5 12h14',
+  watch: 'M4.5 14a7.5 7.5 0 1 0 15 0a7.5 7.5 0 1 0-15 0M12 14v-4M9.5 2.5h5M12 2.5v4M18 7l1.5-1.5',
+  stop: 'M7 7h10v10H7z',
   star: 'M12 3l2.6 5.8 6.4.7-4.8 4.3 1.3 6.2L12 16.8 6.5 20l1.3-6.2L3 9.5l6.4-.7z',
   bucket: 'M5 7a7 2.6 0 1 0 14 0a7 2.6 0 1 0-14 0M5 7l2 11c0 1.3 2.2 2.2 5 2.2s5-.9 5-2.2l2-11'
 };
@@ -242,26 +377,38 @@ function sessions(name) {
 const exerciseNames = () => [...new Map(data.workouts.flatMap(w => w.entries).map(e => [e.name.toLowerCase(), e.name])).values()]
   .sort((a, b) => a.localeCompare(b, 'de'));
 
-// Welcher Wert bestimmt die Höhe im Graphen und den Bestwert?
-function metric(all, type) {
-  const any = key => all.some(x => x.sets.some(s => key === 'weight' ? num(s.weight) : s[key]));
-  const key = type.weight === 'assist' && all.some(x => x.sets.some(s => s.weight)) ? 'assist'
-    : type.weight === 'weight' && any('weight') ? 'weight'
-    : type.dist && any('dist') ? 'dist' : type.time && any('time') ? 'time'
-    : any('reps') ? 'reps' : any('dist') ? 'dist' : any('time') ? 'time' : 'reps';
-  const value = s => key === 'assist' ? -num(s.weight) : key === 'time' ? seconds(s.time) || 0 : num(s[key]);
-  const has = s => key === 'assist' || key === 'weight' ? !!num(s.weight) || (key === 'assist' && s.weight === '0') : !!value(s);
+// Die erfassten Eigenschaften in der Reihenfolge ihrer Wichtigkeit. Jede ist eine
+// Stellung des Schalters am Graphen und zählt für Rekorde.
+function viewsOf(type) {
+  const main = type.weight && type.weight !== 'extra';
+  return [main && 'weight', type.dist && 'dist', type.reps && 'reps', type.weight === 'extra' && 'weight', type.time && 'time'].filter(Boolean);
+}
+const hasValue = (s, key, type) => key === 'time' ? seconds(s.time) > 0
+  : key === 'weight' && type.weight === 'extra' ? filled(s)
+  : key === 'weight' && type.weight === 'assist' ? s.weight !== '' && s.weight !== undefined : num(s[key]) > 0;
+const anyValue = (all, key, type) => all.some(x => x.sets.some(s => key === 'weight' ? !!s.weight : hasValue(s, key, type)));
+const viewName = (type, key) => key === 'weight' ? sign(type) + 'kg' : {reps: 'Wdh.', dist: 'km', time: 'Zeit'}[key];
+const labelled = (s, key, type) => !s[key] ? '' : key === 'weight' ? `${sign(type)}${s.weight} kg`
+  : key === 'reps' ? `${s.reps} Wdh` : key === 'dist' ? `${s.dist} km` : s.time;
+
+// Höhe, Beschriftung und Bestwert für die gewählte Eigenschaft.
+function metric(all, type, key) {
+  const assist = key === 'weight' && type.weight === 'assist';
+  const value = s => assist ? -num(s.weight) : key === 'time' ? seconds(s.time) || 0 : num(s[key]);
+  const has = s => hasValue(s, key, type);
   // Bei „schneller ist besser“ zählt die kleinste Zeit.
   const lower = key === 'time' && type.faster;
   const pick = list => lower ? Math.min(...list) : Math.max(...list);
-  const format = key === 'time' ? clock : n => fmt(n).replace('-', '−');
-  // Was zusätzlich am Punkt bzw. in der Kapsel steht.
-  const inner = key === 'weight' || key === 'assist' ? s => s.reps || s.time || s.dist || ''
-    : key === 'dist' ? (type.time ? s => s.time || '' : null)
-    : type.weight === 'extra' ? s => s.weight ? '+' + s.weight : '' : null;
-  return {key, value, has, lower, pick, format, inner,
-    unit: {weight: 'kg', assist: 'kg', reps: 'Wdh.', time: 'min', dist: 'km'}[key],
-    title: {weight: 'Gewicht', assist: 'Unterstützung', reps: 'Wiederholungen', time: 'Zeit', dist: 'Distanz'}[key],
+  const extra = key === 'weight' && type.weight === 'extra';
+  const format = key === 'time' ? clock : n => (extra && n > 0 ? '+' : '') + fmt(n).replace('-', '−');
+  // Was am Punkt steht. Gewicht mit Wiederholungen bleibt wie gewohnt, sonst mit Kennzeichnung.
+  const others = viewsOf(type).filter(k => k !== key);
+  const plain = key === 'weight' && type.weight === 'weight' && others.join() === 'reps';
+  const inner = !others.length ? null : plain ? s => s.reps || '' : s => others.map(k => labelled(s, k, type)).filter(Boolean);
+  return {key, value, has, lower, pick, format, inner, plain,
+    unit: {weight: 'kg', reps: 'Wdh.', time: 'min', dist: 'km'}[key],
+    title: key === 'weight' ? {weight: 'Gewicht', assist: 'Unterstützung', extra: 'Zusatzgewicht'}[type.weight]
+      : {reps: 'Wiederholungen', time: 'Zeit', dist: 'Distanz'}[key],
     of: x => pick(x.sets.filter(has).map(value))};
 }
 
@@ -282,7 +429,7 @@ function timeWindow(days, page, firstDay) {
 }
 
 // Echte Zeitachse: Linie durch den Durchschnitt je Trainingstag, Sätze als Punkte.
-function chart(all, span, m, prDays, type) {
+function chart(all, span, m, prDays, type, noUnit) {
   const value = m.value;
   // Mehrere Trainings an einem Tag teilen sich eine Spalte. Sätze ohne Gewicht
   // würden in einer kg-Kurve als 0 kg erscheinen und fehlen deshalb.
@@ -316,11 +463,12 @@ function chart(all, span, m, prDays, type) {
   const W = 340, H = 340, left = 40, right = 336, top = stars.length ? 40 : 22, bottom = 310;
   const band = (right - left) / length;
   const x = n => left + band * (n - span.first + 0.5);
-  const y = v => bottom - (v - min) / (max - min) * (bottom - top);
+  // Bei „schneller“ steht die kleinere Zeit oben.
+  const y = v => m.lower ? top + (v - min) / (max - min) * (bottom - top) : bottom - (v - min) / (max - min) * (bottom - top);
 
   const root = svg('svg', {viewBox: `0 0 ${W} ${H}`, width: '100%', role: 'img', 'aria-label': `Verlauf mit ${shown.length} Trainingstagen in ${m.unit}`});
   const text = (attrs, content) => svg('text', {fill: '#9aa4b0', 'font-size': 11, ...attrs}, content);
-  root.append(text({x: 0, y: 11}, m.unit));
+  if (!noUnit) root.append(text({x: 0, y: 11}, m.unit));
   // Ein helles Feld je Trainingstag, solange die Spalten breit genug sind.
   if (length <= 31) shown.forEach(d => root.append(svg('rect', {class: 'field', x: x(d.n) - band * 0.45, y: 14,
     width: band * 0.9, height: bottom - 10, rx: Math.min(8, band * 0.3), fill: '#2a323d'})));
@@ -332,7 +480,17 @@ function chart(all, span, m, prDays, type) {
   // Ein eigenes <svg> schneidet die Linie an den Rändern der Zeichenfläche ab.
   root.append(svg('svg', {x: left, y: 0, width: right - left, height: H, viewBox: `${left} 0 ${right - left} ${H}`}, line));
 
-  if (length === 7 && m.inner) shown.forEach(d => capsules(d, x(d.n)));
+  // Zu viele verschiedene Werte an einem Tag: dann nur Punkte, Werte beim Antippen.
+  const crowded = !m.plain && shown.some(d => {
+    const groups = new Map();
+    d.sets.forEach(s => {
+      const key = `${value(s)}${!!s.warm}`;
+      groups.set(key, (groups.get(key) || new Set()).add(m.inner?.(s).join('|')));
+    });
+    const lines = [...groups.values()].map(g => [...g].join('|').split('|').length);
+    return Math.max(...lines) > 4 || lines.reduce((a, b) => a + b, 0) > 8;
+  });
+  if (length === 7 && m.inner && !crowded) shown.forEach(d => capsules(d, x(d.n)));
   else dots();
   const size = length === 7 ? 19 : Math.min(12, band * 1.15);
   stars.forEach(d => root.append(svg('path', {class: 'prstar', d: ICONS.star, fill: 'none', stroke: '#4ade80',
@@ -348,14 +506,17 @@ function chart(all, span, m, prDays, type) {
       groups.get(key).reps.push(m.inner(s));
     });
     const list = [...groups.values()].sort((a, b) => b.value - a.value).map(g => {
-      // Ab vier Sätzen zweizeilig; keine Zeile breiter als eine Tagesspalte.
-      const per = g.reps.length > 3 ? Math.ceil(g.reps.length / 2) : 3, lines = [[]];
-      g.reps.forEach(r => {
-        const line = lines.at(-1);
-        if (line.length && (line.length === per || [...line, r].join('·').length > 7)) lines.push([r]);
-        else line.push(r);
-      });
-      const texts = lines.map(l => l.join('·'));
+      let texts;
+      if (m.plain) {
+        // Ab vier Sätzen zweizeilig; keine Zeile breiter als eine Tagesspalte.
+        const per = g.reps.length > 3 ? Math.ceil(g.reps.length / 2) : 3, lines = [[]];
+        g.reps.forEach(r => {
+          const line = lines.at(-1);
+          if (line.length && (line.length === per || [...line, r].join('·').length > 7)) lines.push([r]);
+          else line.push(r);
+        });
+        texts = lines.map(l => l.join('·'));
+      } else texts = [...new Set(g.reps.map(r => r.join('|')))].join('|').split('|');
       return {...g, texts, width: Math.max(18, Math.max(...texts.map(t => t.length)) * 5.6 + 8), height: texts.length * 11 + 7, y: y(g.value)};
     });
     // Überlappende Kapseln auseinanderschieben, ohne unten hinauszuragen.
@@ -364,6 +525,7 @@ function chart(all, span, m, prDays, type) {
     edge = bottom + 8;
     list.slice().reverse().forEach(c => { c.y = Math.min(c.y, edge - c.height / 2); edge = c.y - c.height / 2 - 1; });
     list.forEach(c => {
+      if (!c.texts.join('')) return root.append(svg('circle', {cx, cy: c.y, r: 6, fill: c.warm ? '#f5c542' : '#8ab4f8', stroke: '#111418'}));
       root.append(svg('rect', {class: 'capsule', x: cx - c.width / 2, y: c.y - c.height / 2, width: c.width, height: c.height,
         rx: 9, fill: c.warm ? '#f5c542' : '#8ab4f8', stroke: '#111418'}));
       c.texts.forEach((t, i) => root.append(text({x: cx, y: c.y - c.height / 2 + 12.5 + i * 11, fill: '#111418',
@@ -419,7 +581,7 @@ function chart(all, span, m, prDays, type) {
     popup.replaceChildren(
       h('div', {className: 'muted', textContent: dayText(open.n, {weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric'})}),
       ...labels(open.sets).map((n, k) => h('div', {className: n === 'A' ? 'warmtext' : '',
-        textContent: `${n === 'A' ? 'Aufwärmen' : 'Satz ' + n}: ${type.weight === 'weight' && !type.time && !type.dist ? open.sets[k].reps + ' Wdh.' : setText(open.sets[k], type)}`})));
+        textContent: `${n === 'A' ? 'Aufwärmen' : 'Satz ' + n}: ${setText(open.sets[k], type)}`})));
     popup.style.left = popup.style.right = '';
     const share = x(open.n) / W * 100;
     if (share < 50) popup.style.left = share + '%';
@@ -460,27 +622,34 @@ function progressCard(name) {
   const all = counted(every);
   if (!all.length) return h('div', {className: 'card'}, head,
     h('p', {className: 'muted', textContent: 'Bisher nur Aufwärmsätze. Zum Anzeigen das Kästchen neben dem „A“ anhaken.'}));
-  const type = typeOf(name), m = metric(all, type);
+  const type = typeOf(name), views = viewsOf(type), saved = data.show?.[typeKey(name)];
+  // Gemerkte Stellung, sonst die wichtigste Eigenschaft, zu der es Werte gibt.
+  const key = views.includes(saved) ? saved : views.find(k => anyValue(all, k, type)) || FIELDS.find(k => anyValue(all, k, type)) || views[0];
+  const m = metric(all, type, key), rated = all.filter(x => x.sets.some(m.has));
   head.firstChild.textContent = `${m.title} je Satz`;
-  const days = view.days ?? 7, page = view.page || 0;
-  const firstTrained = all.find(x => x.sets.some(m.has)) || all[0];
+  const toggle = views.length > 1 && h('div', {className: 'seg'}, views.map(k => Object.assign(
+    button(viewName(type, k), () => { (data.show ||= {})[typeKey(name)] = k; save(); render(); }, k === key ? 'on' : ''),
+    {ariaPressed: String(k === key)})));
+  const days = RANGES[data.range] ? Number(data.range) : 7, page = view.page || 0;
+  const firstTrained = rated[0] || all[0];
   const span = timeWindow(days, page, dayNo(firstTrained.date));
   const date = n => dayText(n, {day: '2-digit', month: '2-digit', year: 'numeric'});
-  const range = (d, p) => { view.days = d; view.page = p; render(); };
+  const range = (d, p) => { if (d !== days) { data.range = d; save(); } view.page = p; render(); };
   const arrow = (text, label, target, off) => Object.assign(button(text, () => range(days, target)), {ariaLabel: label, disabled: off});
   const choose = button(`${RANGES[days]} ▾`, () => bubble(choose, [7, 30, 91, 365, 0].map(d =>
     Object.assign(button(RANGES[d], () => closeLayer().then(() => range(d, 0)), d === days ? 'on' : ''), {role: 'menuitemradio', ariaChecked: String(d === days)})), false, 'range'));
   choose.ariaLabel = `Zeitraum: ${RANGES[days]}`;
   const prDays = new Set(allRecords().filter(r => same(r.name, name)).map(r => dayNo(r.date)));
-  const graph = h('div', {className: 'swipe'}, chart(all, span, m, prDays, type));
+  const graph = h('div', {className: 'swipe'}, chart(all, span, m, prDays, type, !!toggle));
   return h('div', {className: 'card'},
     head,
-    all.some(x => x.sets.some(m.has)) && h('div', {textContent: `Bestwert: ${m.format(m.pick(all.filter(x => x.sets.some(m.has)).map(m.of)))} ${m.unit}`}),
+    rated.length > 0 && h('div', {textContent: `Bestwert: ${m.format(m.pick(rated.map(m.of)))} ${m.unit}${m.lower ? ' (schneller ist oben)' : ''}`}),
     h('div', {className: 'row'},
       days !== 0 && arrow('‹', 'Früher', page + 1, false),
       h('div', {className: 'grow'}, choose),
       days !== 0 && arrow('›', 'Später', page - 1, page === 0)),
     days !== 0 && h('div', {className: 'muted', textContent: `${date(span.first)} bis ${date(span.last)}`}),
+    toggle,
     days !== 0 ? swipeable(graph, step => { if (page + step >= 0) range(days, page + step); }) : graph);
 }
 
@@ -503,11 +672,58 @@ function rest(seconds) {
 document.getElementById('rest').onclick = () => rest(0);
 
 function rename(oldName, newName) {
-  if (typeKey(oldName) !== typeKey(newName)) delete data.types?.[typeKey(oldName)];
+  if (typeKey(oldName) !== typeKey(newName)) {
+    delete data.types?.[typeKey(oldName)];
+    if (data.show?.[typeKey(oldName)]) data.show[typeKey(newName)] = data.show[typeKey(oldName)];
+    delete data.show?.[typeKey(oldName)];
+  }
   data.workouts.forEach(w => w.entries.forEach(e => { if (same(e.name, oldName)) e.name = newName; }));
   data.plans.forEach(p => p.exercises.forEach(x => { if (same(x.name, oldName)) x.name = newName; }));
 }
 const ask = (title, value, mode) => dialog({title, input: {value, mode}});
+
+// Feld mit der Einheit am rechten Rand, sobald etwas drinsteht.
+const unitField = (input, unit) => h('div', {className: 'field'}, input, h('i', {textContent: unit, ariaHidden: 'true'}));
+
+// Zeitfeld mit festem Doppelpunkt: davor Minuten, dahinter Sekunden.
+const splitTime = v => !v ? ['', ''] : (String(v).includes(':') ? String(v) : clock(seconds(v) || 0)).split(':');
+function timeField(value, label, onValue) {
+  const part = (name, max) => h('input', {inputMode: 'numeric', maxLength: max, placeholder: '00', ariaLabel: `${label}, ${name}`});
+  const min = part('Minuten', 3), sec = part('Sekunden', 2);
+  const el = h('div', {className: 'tf'}, min, h('b', {textContent: ':'}), sec, h('i', {textContent: 'min', ariaHidden: 'true'}));
+  const show = v => {
+    [min.value, sec.value] = splitTime(v);
+    el.classList.toggle('empty', !v);
+  };
+  const read = () => min.value || sec.value ? `${min.value || 0}:${sec.value || '00'}` : '';
+  for (const input of [min, sec]) {
+    input.oninput = () => {
+      input.value = input.value.replace(/\D/g, '');
+      el.classList.toggle('empty', !read());
+      onValue(read());
+    };
+    // Antippen markiert die Zahl, sodass man sie gleich überschreibt.
+    input.onfocus = () => input.select();
+    input.onmouseup = e => e.preventDefault();
+  }
+  // Erst beim Verlassen des ganzen Felds aufräumen, z. B. 0:90 wird zu 1:30.
+  el.addEventListener('focusout', e => {
+    if (el.contains(e.relatedTarget) || min.readOnly) return;
+    const total = seconds(read()), v = total > 0 ? clock(total) : '';
+    show(v); onValue(v);
+  });
+  show(value);
+  return Object.assign(el, {show, lock: () => { min.readOnly = sec.readOnly = true; }});
+}
+
+// Stoppuhr: Der Satz merkt sich die Startzeit, so läuft sie auch bei gesperrtem Handy weiter.
+const elapsed = s => clock(Math.max(1, Math.round((Date.now() - s.started) / 1000)));
+function stopWatches(drafts = data.drafts) {
+  Object.values(drafts).forEach(plan => Object.values(plan).forEach(sets => sets.forEach(s => {
+    if (s.started) { s.time = elapsed(s); delete s.started; }
+  })));
+}
+setInterval(() => document.querySelectorAll('.tf.running').forEach(el => el.show(elapsed(el.set))), 250);
 
 const CHIPS = [['weight', 'Gewicht'], ['extra', 'Zusatzgewicht'], ['assist', 'Unterstützung'], ['reps', 'Wiederholungen'], ['dist', 'Distanz'], ['time', 'Zeit']];
 // Antippbare Eigenschaften; von den drei Gewichtsarten geht nur eine.
@@ -522,13 +738,25 @@ function typePicker(start) {
     b.onpointerdown = e => e.preventDefault();
     return b;
   };
+  // „länger / schneller“ soll über der Tastatur zu sehen sein.
+  const reveal = () => {
+    const last = el.lastElementChild;
+    if (el.closest('.overlay')) return last.scrollIntoView({block: 'nearest'});
+    const screen = window.visualViewport;
+    const limit = (screen ? screen.offsetTop + screen.height : innerHeight) - document.querySelector('nav').offsetHeight - 8;
+    const over = last.getBoundingClientRect().bottom - limit;
+    if (over > 0) scrollBy({top: over, behavior: 'smooth'});
+  };
   const draw = () => {
     if (!fasterChosen) type.faster = type.time && type.dist;
     el.replaceChildren(
       h('div', {className: 'muted', textContent: 'Was willst du erfassen?'}),
       h('div', {className: 'chips'}, CHIPS.map(([key, label]) => ['weight', 'extra', 'assist'].includes(key)
         ? chip(label, type.weight === key, () => { type.weight = type.weight === key ? null : key; }, type.weight && type.weight !== key)
-        : chip(label, type[key], () => { type[key] = !type[key]; }))),
+        : chip(label, type[key], () => {
+          type[key] = !type[key];
+          if (key === 'time' && type.time) requestAnimationFrame(reveal);
+        }))),
       ...(type.time ? [h('div', {className: 'muted', textContent: 'Rekord bei der Zeit:'}),
         h('div', {className: 'chips'}, [[false, 'länger'], [true, 'schneller']].map(([v, label]) =>
           chip(label, type.faster === v, () => { type.faster = v; fasterChosen = true; })))] : []));
@@ -575,9 +803,12 @@ function editView() {
       !only && h('h2', {textContent: e.name}),
       e.sets.map((s, i) => h('div', {className: 'row'},
         warmButton(s, labels(e.sets)[i], render),
-        h('div', {className: 'fields'}, fieldsOf(typeOf(e.name), e.sets).map(key => h('input', {value: s[key] ?? '', placeholder: placeholder(typeOf(e.name), key),
-          ariaLabel: `${e.name}, Satz ${i + 1}, ${FIELD_NAMES[key]}`,
-          inputMode: inputMode(key), oninput: ev => { s[key] = ev.target.value; }}))),
+        h('div', {className: 'fields'}, fieldsOf(typeOf(e.name), e.sets).map(key => {
+          const type = typeOf(e.name), label = `${e.name}, Satz ${i + 1}`;
+          if (key === 'time') return timeField(s.time, label, v => { s.time = v; });
+          return unitField(h('input', {value: s[key] ?? '', placeholder: placeholder(type, key), ariaLabel: `${label}, ${FIELD_NAMES[key]}`,
+            inputMode: inputMode(key), oninput: ev => { s[key] = ev.target.value; }}), key === 'weight' ? sign(type) + 'kg' : {reps: 'Wdh.', dist: 'km'}[key]);
+        })),
         e.sets.length > 1 && upButton(e.sets, i, render))))),
     h('p', {className: 'muted', textContent: 'Werte eines Satzes leeren, um ihn zu löschen.'}),
     button('Änderungen speichern', () => {
@@ -691,11 +922,10 @@ function plansView() {
 }
 
 // Welches Feld macht den Satz zum Rekord? Verglichen wird mit allen gespeicherten
-// und den früheren Sätzen von heute, ohne Aufwärmsätze. Je Übung gibt es einen
-// Hauptwert (z. B. Gewicht) und einen zweiten (z. B. Wiederholungen bei mindestens so viel).
+// und den früheren Sätzen von heute, ohne Aufwärmsätze. Jede Eigenschaft zählt:
+// mehr als je zuvor bei mindestens so guten Werten in den wichtigeren.
 function records(history, sets, type) {
-  const main = type.dist && type.time ? 'dist' : type.weight ? 'weight' : type.reps && type.time ? 'reps' : 'weight';
-  const second = main === 'dist' ? 'time' : main === 'reps' ? 'time' : type.time && !type.dist ? 'time' : type.dist ? 'dist' : 'reps';
+  const dims = viewsOf(type);
   const score = (s, key) => {
     const raw = String(s[key] ?? '').trim();
     if (key === 'time') { const t = seconds(raw); return t > 0 ? (type.faster ? -t : t) : null; }
@@ -704,22 +934,26 @@ function records(history, sets, type) {
     if (!/^\d+(\.\d+)?$/.test(v)) return key === 'weight' && !v && type.weight !== 'assist' ? 0 : null;
     return key === 'weight' && type.weight === 'assist' ? -Number(v) : Number(v);
   };
-  const read = s => {
-    const a = score(s, main), b = score(s, second);
-    return !s.warm && a !== null && b !== null ? {a, b} : null;
+  // Heute müssen alle Werte dastehen; ältere Sätze dürfen Lücken haben.
+  const read = (s, complete) => {
+    const values = dims.map(k => score(s, k));
+    if (s.warm || values.every(v => v === null) || (complete && values.includes(null))) return null;
+    return values.map(v => v ?? -Infinity);
   };
-  const done = history.map(read).filter(Boolean);
+  const done = history.map(s => read(s)).filter(Boolean);
   const first = !done.length;
   return sets.map(s => {
-    const now = read(s);
+    const now = read(s, true);
     if (!now || first) return null;
     // Ohne Gewicht bei einer Gewichtsübung fehlt vermutlich nur die Eingabe.
-    const missing = type.weight === 'weight' && main === 'weight' && !now.a && done.some(x => x.a);
-    const atLeast = done.filter(x => x.a >= now.a);
-    const kind = missing ? null : !atLeast.length || now.a > Math.max(...done.map(x => x.a)) ? main
-      : now.b > Math.max(...atLeast.map(x => x.b)) ? second : null;
+    const missing = type.weight === 'weight' && !now[0] && done.some(x => x[0] > 0);
+    const found = !missing && dims.find((_, i) => {
+      const atLeast = done.filter(x => now.slice(0, i).every((v, j) => x[j] >= v));
+      const best = Math.max(...atLeast.map(x => x[i]));
+      return best > -Infinity && now[i] > best;
+    });
     done.push(now);
-    return kind;
+    return found || null;
   });
 }
 
@@ -739,15 +973,32 @@ function exerciseCard(plan, ex) {
     rows[i].classList.toggle('pr', !!kind);
     for (const key of keys) rows[i].querySelector(`[data-key=${key}]`).classList.toggle('hit', kind === key);
   });
+  const unit = key => key === 'weight' ? sign(type) + 'kg' : {reps: 'Wdh.', dist: 'km'}[key];
   const field = (i, key) => {
+    if (key === 'time') {
+      const el = timeField(sets[i].time, `${ex.name}, Satz ${i + 1}`, v => { sets[i].time = v; save(); mark(); });
+      el.dataset.key = key;
+      if (sets[i].started) { el.set = sets[i]; el.lock(); el.classList.add('running'); el.show(elapsed(sets[i])); }
+      return el;
+    }
     const el = h('input', {
       value: sets[i][key] ?? '', placeholder: placeholder(type, key), inputMode: inputMode(key),
       ariaLabel: `${ex.name}, Satz ${i + 1}, ${FIELD_NAMES[key]}`,
-      oninput: e => { sets[i][key] = e.target.value; save(); mark(); },
-      // Zeigt nach dem Tippen, wie die Zeit verstanden wurde.
-      onchange: e => { if (key === 'time' && seconds(e.target.value) > 0) { e.target.value = sets[i][key] = clock(seconds(e.target.value)); save(); mark(); } }
+      oninput: e => { sets[i][key] = e.target.value; save(); mark(); }
     });
     el.dataset.key = key;
+    return unitField(el, unit(key));
+  };
+  // Es läuft immer nur eine Stoppuhr.
+  const watch = (s, label) => {
+    const on = !!s.started;
+    const el = iconButton(on ? 'stop' : 'watch', `Stoppuhr für Satz ${label} ${on ? 'stoppen' : 'starten'}`, () => {
+      stopWatches();
+      if (!on) s.started = Date.now();
+      save(); render();
+    });
+    el.classList.add('watch');
+    if (on) el.classList.add('on');
     return el;
   };
   const picking = view.pick === ex.id && sets.length > 1;
@@ -781,6 +1032,7 @@ function exerciseCard(plan, ex) {
       (b => { b.append(icon('star')); return b; })(warmButton(s, names[i], redraw)),
       last && h('span', {className: 'last', textContent: lastValue(matching(last.sets, sets, i), type)}),
       h('div', {className: 'fields'}, keys.map(key => field(i, key))),
+      type.time && !picking && watch(s, names[i]),
       sets.length > 1 && upButton(sets, i, redraw))),
     picking && button('Abbrechen', closeLayer, 'cancel keep'),
     h('div', {className: 'row'},
@@ -808,6 +1060,7 @@ function exerciseCard(plan, ex) {
 }
 
 async function finish(plan) {
+  if (data.drafts[plan.id]) { stopWatches({[plan.id]: data.drafts[plan.id]}); save(); render(); }
   const draft = data.drafts[plan.id] || {};
   const entries = [];
   let incomplete = false;
@@ -820,16 +1073,9 @@ async function finish(plan) {
   }
   if (!entries.length) return notify('Trage zuerst bei mindestens einem Satz etwas ein, z. B. die Wiederholungen.');
   if (incomplete && !await confirmBox('Trotzdem speichern?', 'Speichern', false, 'Unvollständige Sätze werden nicht gespeichert.')) return;
-  const records = entries.filter(e => {
-    const before = counted(sessions(e.name)), [now] = counted([e]);
-    if (!before.length || !now) return false;
-    const m = metric([...before, now], typeOf(e.name));
-    const old = before.filter(x => x.sets.some(m.has));
-    if (!old.length || !now.sets.some(m.has)) return false;
-    const best = m.pick(old.map(m.of));
-    return m.lower ? m.of(now) < best : m.of(now) > best;
-  }).map(e => e.name);
-  data.workouts.push({id: id(), date: Date.now(), plan: plan.name, planId: plan.id, entries});
+  const date = Date.now();
+  data.workouts.push({id: id(), date, plan: plan.name, planId: plan.id, entries});
+  const records = [...new Set(allRecords().filter(r => r.date === date).map(r => r.name))];
   rest(0);
   delete data.drafts[plan.id];
   save(); go({name: 'history', records});
