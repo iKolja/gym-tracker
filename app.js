@@ -119,25 +119,40 @@ function dialog({title, text, input, buttons = [], danger}) {
     let result = null;
     const finish = value => { result = value; closeLayer(); };
     const field = input && h('input', {value: input.value ?? '', maxLength: 60, inputMode: input.mode || 'text', ariaLabel: title});
-    const box = h('form', {className: `dialog${danger ? ' danger' : ''}${input ? ' top' : ''}`, role: 'dialog', ariaModal: 'true',
+    const box = h('form', {className: `dialog${danger ? ' danger' : ''}`, role: 'dialog', ariaModal: 'true',
       onsubmit: e => { e.preventDefault(); if (field) finish(field.value.trim().slice(0, 60)); }},
       title && h('h2', {textContent: title}),
       [text].flat().filter(Boolean).map(t => typeof t === 'string' ? h('p', {textContent: t}) : t),
       field,
-      buttons.map(b => button(b.label, () => b.keep ? b.run() : finish(b.value), b.className || '')),
-      field && h('button', {className: 'main', textContent: 'Speichern'}),
-      field && button('Abbrechen', () => finish(null)));
-    const overlay = h('div', {className: `overlay${input ? ' top' : ''}`, onclick: e => { if (e.target === overlay) finish(null); }}, box);
-    openLayer(() => { overlay.remove(); document.body.classList.remove('modal'); resolve(result); });
-    document.body.classList.add('modal');
+      h('div', {className: 'actions'},
+        buttons.map(b => button(b.label, () => b.keep ? b.run() : finish(b.value), b.className || '')),
+        field && h('button', {className: 'main', textContent: 'Speichern'}),
+        field && button('Abbrechen', () => finish(null))));
+    const overlay = h('div', {className: 'overlay', onclick: e => { if (e.target === overlay) finish(null); }}, box);
+    openLayer(() => { overlay.remove(); resolve(result); });
     document.body.append(overlay);
     field?.focus();
     field?.select();
   });
 }
 const notify = text => dialog({text, buttons: [{label: 'OK', value: true, className: 'main'}]});
-const confirmBox = (title, ok, danger, text) => dialog({title, text, danger,
-  buttons: [{label: ok, value: true, className: danger ? 'red' : 'main'}, {label: 'Abbrechen', value: false}]});
+// Ruhiges Fenster; „del“ färbt nur die Schrift des Knopfs rot.
+const confirmBox = (title, ok, del, text, danger) => dialog({title, text, danger,
+  buttons: [{label: ok, value: true, className: del ? 'red' : 'main'}, {label: 'Abbrechen', value: false}]});
+
+// Kleines Kästchen direkt an der angetippten Stelle. Jeder Tipp, Scrollen oder „Zurück“ schließt es.
+function bubble(anchor, content) {
+  const box = h('div', {className: 'bubble', role: 'status'}, content);
+  const overlay = h('div', {className: 'overlay clear', onclick: () => closeLayer()}, box);
+  const scrolled = () => closeLayer();
+  openLayer(() => { removeEventListener('scroll', scrolled); overlay.remove(); });
+  document.body.append(overlay);
+  const r = anchor.getBoundingClientRect(), w = box.offsetWidth, high = box.offsetHeight;
+  const below = r.bottom + 4, limit = document.querySelector('nav').getBoundingClientRect().top;
+  box.style.left = `${Math.max(12, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 12))}px`;
+  box.style.top = `${below + high <= limit ? below : r.top - high - 4}px`;
+  addEventListener('scroll', scrolled);
+}
 // Für alles, was Trainingsdaten endgültig entfernt.
 const confirmWipe = (title, text) => dialog({title, danger: true,
   text: [text, 'Das lässt sich nicht rückgängig machen.'],
@@ -491,7 +506,7 @@ function weekCard(found) {
       const trained = inWeek.some(w => dayNo(w.date) === n);
       let mark = h('div', {className: `dot${trained ? ' on' : ''}`});
       if (prs.length) {
-        mark = button('', () => dialog({text: prs.map(r => recordLine(r))}), 'dot star');
+        mark = button('', e => bubble(e.currentTarget, prs.map(recordLine)), 'dot star');
         mark.ariaLabel = `Rekorde am ${dayText(n, {weekday: 'long'})} ansehen`;
         mark.append(icon('star'));
       }
@@ -511,7 +526,7 @@ function recordCard(found) {
   return h('div', {className: 'card'}, h('h2', {textContent: 'Letzte Rekorde'}),
     [...latest.values()].slice(0, 5).map(r => {
       const line = recordLine(r);
-      const el = button('', () => dialog({title: r.name, text: day(r.date)}), 'plain');
+      const el = button('', () => bubble(el, day(r.date)), 'plain');
       el.append(line);
       return el;
     }));
@@ -527,9 +542,20 @@ function planButton(p) {
   return el;
 }
 
+// Wöchentliche Erinnerung, nur wenn es etwas zu sichern gibt.
+function backupHint() {
+  const today = dayNo(Date.now()), age = data.lastBackup && today - dayNo(data.lastBackup);
+  if (!data.workouts.length || data.backupHidden === today || (data.lastBackup && age < 7)) return null;
+  return h('div', {className: 'card hint'},
+    h('span', {className: 'grow muted', textContent: data.lastBackup ? `Letztes Backup vor ${age} Tagen` : 'Noch kein Backup gespeichert'}),
+    button('Sichern', saveBackup, 'save'),
+    Object.assign(button('✕', () => { data.backupHidden = today; save(); render(); }, 'close'), {ariaLabel: 'Hinweis bis morgen ausblenden'}));
+}
+
 function plansView() {
   const found = allRecords();
   return [
+    backupHint(),
     weekCard(found),
     h('h1', {textContent: 'Trainingspläne'}),
     data.plans.map(planButton),
@@ -692,7 +718,8 @@ function planView() {
   const plan = data.plans.find(p => p.id === view.id);
   if (view.reorder) return reorderView(plan);
   return [
-    button('‹ Zurück', back, 'back'),
+    h('div', {className: 'topbar'}, button('‹ Zurück', back, 'back'),
+      plan.exercises.length > 0 && button('Training speichern', () => finish(plan), 'main')),
     h('div', {className: 'title'}, h('h1', {textContent: plan.name}),
       iconButton('pen', 'Plan umbenennen', async () => {
         const name = await ask('Neuer Name des Plans', plan.name);
@@ -715,7 +742,6 @@ function planView() {
       if (plan.exercises.some(x => same(x.name, name))) return notify('Diese Übung ist schon im Plan.');
       plan.exercises.push({id: id(), name}); save(); render();
     }),
-    plan.exercises.length > 0 && button('Training speichern', () => finish(plan), 'main'),
     button('Plan löschen', async () => {
       if (!await confirmBox(`Plan „${plan.name}“ löschen?`, 'Löschen', true, 'Die Historie bleibt.')) return;
       data.plans = data.plans.filter(p => p !== plan);
@@ -778,20 +804,22 @@ function historyView() {
 async function saveBackup() {
   const f = new File([JSON.stringify(data)], `gym-backup-${new Date().toISOString().slice(0, 10)}.json`, {type: 'application/json'});
   if (navigator.canShare?.({files: [f]})) {
-    try { return await navigator.share({files: [f]}); }
+    try { await navigator.share({files: [f]}); return backedUp(); }
     catch (e) { if (e.name === 'AbortError') return; }
   }
   const a = h('a', {href: URL.createObjectURL(f), download: f.name});
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  backedUp();
 }
+function backedUp() { data.lastBackup = Date.now(); save(); render(); }
 
 function backupCard() {
   const file = h('input', {type: 'file', accept: '.json,application/json', hidden: true, onchange: async () => {
     try {
       const next = JSON.parse(await file.files[0].text());
       if (!Array.isArray(next.plans) || !Array.isArray(next.workouts)) throw 0;
-      if (!await confirmBox('Alle aktuellen Daten durch das Backup ersetzen?', 'Ersetzen', true)) return;
+      if (!await confirmBox('Alle aktuellen Daten durch das Backup ersetzen?', 'Ersetzen', true, '', true)) return;
       data = {...empty(), ...next}; save(); go({name: 'history'});
     } catch { notify('Das ist kein gültiges Backup.'); }
   }});
