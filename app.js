@@ -11,7 +11,7 @@ function load() {
 }
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(data)); }
-  catch { alert('Speichern fehlgeschlagen. Bitte Backup erstellen.'); }
+  catch { notify('Speichern fehlgeschlagen. Bitte Backup erstellen.'); }
 }
 const id = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -74,10 +74,11 @@ const show = next => { view = next; render(); scrollTo(0, 0); };
 
 // Jede Ebene bekommt einen Eintrag im Browser-Verlauf. So geht die Zurück-Geste
 // des Handys eine Seite zurück und verlässt die App erst auf der Startseite.
-const depth = v => v.name === 'plans' ? 0 : v.name === 'edit' || v.exercise ? 2 : 1;
+const depth = v => v.name === 'plans' ? 0 : v.name === 'edit' ? (v.exercise ? 3 : 2) : v.exercise ? 2 : 1;
 const stack = [view];
 let pending = null;
-function go(next) {
+async function go(next) {
+  while (layers.length) await closeLayer();
   const from = depth(view), to = depth(next);
   if (to < from) { pending = next; history.go(to - from); return; }
   stack[to] = next;
@@ -86,6 +87,9 @@ function go(next) {
 }
 const back = () => history.back();
 addEventListener('popstate', e => {
+  // Zuerst schließt die Zurück-Geste, was gerade über der Seite liegt.
+  const layer = layers.pop();
+  if (layer) { layer.close(); layer.done?.(); return; }
   const level = e.state?.depth || 0;
   let next = pending || stack[level] || {name: 'plans'};
   pending = null;
@@ -95,6 +99,50 @@ addEventListener('popstate', e => {
   stack[level] = next;
   show(next);
 });
+
+// Eine Ebene ist etwas, das sich mit „Zurück“ schließt, ohne die Seite zu verlassen.
+const layers = [];
+function openLayer(close) {
+  history.pushState({depth: depth(view), layer: layers.length + 1}, '');
+  layers.push({close});
+}
+function closeLayer() {
+  const layer = layers.at(-1);
+  if (!layer) return Promise.resolve();
+  // Ein doppelter Tipp darf nicht zweimal zurückgehen.
+  return layer.closing ||= new Promise(done => { layer.done = done; history.back(); });
+}
+
+// Eigenes Fenster statt der Browser-Fenster. Ein Tipp daneben oder „Zurück“ bricht ab.
+function dialog({title, text, input, buttons = [], danger}) {
+  return new Promise(resolve => {
+    let result = null;
+    const finish = value => { result = value; closeLayer(); };
+    const field = input && h('input', {value: input.value ?? '', maxLength: 60, inputMode: input.mode || 'text', ariaLabel: title});
+    const box = h('form', {className: `dialog${danger ? ' danger' : ''}${input ? ' top' : ''}`, role: 'dialog', ariaModal: 'true',
+      onsubmit: e => { e.preventDefault(); if (field) finish(field.value.trim().slice(0, 60)); }},
+      title && h('h2', {textContent: title}),
+      [text].flat().filter(Boolean).map(t => typeof t === 'string' ? h('p', {textContent: t}) : t),
+      field,
+      buttons.map(b => button(b.label, () => b.keep ? b.run() : finish(b.value), b.className || '')),
+      field && h('button', {className: 'main', textContent: 'Speichern'}),
+      field && button('Abbrechen', () => finish(null)));
+    const overlay = h('div', {className: `overlay${input ? ' top' : ''}`, onclick: e => { if (e.target === overlay) finish(null); }}, box);
+    openLayer(() => { overlay.remove(); document.body.classList.remove('modal'); resolve(result); });
+    document.body.classList.add('modal');
+    document.body.append(overlay);
+    field?.focus();
+    field?.select();
+  });
+}
+const notify = text => dialog({text, buttons: [{label: 'OK', value: true, className: 'main'}]});
+const confirmBox = (title, ok, danger, text) => dialog({title, text, danger,
+  buttons: [{label: ok, value: true, className: danger ? 'red' : 'main'}, {label: 'Abbrechen', value: false}]});
+// Für alles, was Trainingsdaten endgültig entfernt.
+const confirmWipe = (title, text) => dialog({title, danger: true,
+  text: [text, 'Das lässt sich nicht rückgängig machen.'],
+  buttons: [{label: 'Erst Backup speichern', keep: true, run: saveBackup},
+    {label: 'Endgültig löschen', value: true, className: 'red'}, {label: 'Abbrechen', value: false, className: 'apart'}]});
 
 function addForm(placeholder, onAdd) {
   const input = h('input', {placeholder, maxLength: 60});
@@ -160,7 +208,7 @@ function timeWindow(days, page, firstDay) {
 }
 
 // Echte Zeitachse: Linie durch den Durchschnitt je Trainingstag, Sätze als Punkte.
-function chart(all, span, m) {
+function chart(all, span, m, prDays) {
   const value = s => num(m.weighted ? s.weight : s.reps);
   // Mehrere Trainings an einem Tag teilen sich eine Spalte. Sätze ohne Gewicht
   // würden in einer kg-Kurve als 0 kg erscheinen und fehlen deshalb.
@@ -188,8 +236,11 @@ function chart(all, span, m) {
     : [0, 1, 2, 3, 4].map(i => Math.round((min + i * (max - min) / 4) * 10) / 10);
   min -= pad; max += pad;
 
-  const W = 340, H = 340, left = 40, right = 336, top = 22, bottom = 310;
-  const length = span.last - span.first + 1, band = (right - left) / length;
+  const length = span.last - span.first + 1;
+  const stars = length === 7 || length === 30 ? shown.filter(d => prDays.has(d.n)) : [];
+  // Mit Sternen rückt die Kurve etwas tiefer, damit nichts verdeckt wird.
+  const W = 340, H = 340, left = 40, right = 336, top = stars.length ? 40 : 22, bottom = 310;
+  const band = (right - left) / length;
   const x = n => left + band * (n - span.first + 0.5);
   const y = v => bottom - (v - min) / (max - min) * (bottom - top);
 
@@ -209,6 +260,10 @@ function chart(all, span, m) {
 
   if (length === 7 && m.weighted) shown.forEach(d => capsules(d, x(d.n)));
   else dots();
+  const size = length === 7 ? 19 : Math.min(12, band * 1.15);
+  stars.forEach(d => root.append(svg('path', {class: 'prstar', d: ICONS.star, fill: 'none', stroke: '#4ade80',
+    'stroke-width': length === 7 ? 1.8 : 2.4, 'stroke-linejoin': 'round',
+    transform: `translate(${x(d.n) - size / 2} 16) scale(${size / 24})`})));
 
   // Eine Kapsel je Gewicht und Satzart mit den Wiederholungen darin.
   function capsules(d, cx) {
@@ -341,7 +396,8 @@ function progressCard(name) {
   const arrow = (text, label, target, off) => Object.assign(button(text, () => range(days, target)), {ariaLabel: label, disabled: off});
   const select = h('select', {ariaLabel: 'Zeitraum', onchange: e => range(Number(e.target.value), 0)},
     [7, 30, 91, 365, 0].map(d => h('option', {value: d, textContent: RANGES[d], selected: d === days})));
-  const graph = h('div', {className: 'swipe'}, chart(all, span, m));
+  const prDays = new Set(allRecords().filter(r => same(r.name, name)).map(r => dayNo(r.date)));
+  const graph = h('div', {className: 'swipe'}, chart(all, span, m, prDays));
   return h('div', {className: 'card'},
     head,
     h('div', {textContent: `Bestwert: ${fmt(Math.max(...all.map(m.of)))} ${m.unit}`}),
@@ -375,16 +431,19 @@ function rename(oldName, newName) {
   data.workouts.forEach(w => w.entries.forEach(e => { if (same(e.name, oldName)) e.name = newName; }));
   data.plans.forEach(p => p.exercises.forEach(x => { if (same(x.name, oldName)) x.name = newName; }));
 }
-const ask = (question, old) => (prompt(question, old) || '').trim().slice(0, 60);
+const ask = (title, value, mode) => dialog({title, input: {value, mode}});
 
 function editView() {
   const w = data.workouts.find(x => x.id === view.id);
-  const copy = view.copy ||= structuredClone(w.entries);
+  const only = view.exercise;
+  const mine = e => !only || same(e.name, only);
+  const copy = view.copy ||= structuredClone(w.entries.filter(mine));
   return [
     button('‹ Abbrechen', back, 'back'),
-    h('h1', {textContent: day(w.date)}),
+    h('h1', {textContent: only || day(w.date)}),
+    only && h('p', {className: 'muted', textContent: day(w.date)}),
     copy.map(e => h('div', {className: 'card'},
-      h('h2', {textContent: e.name}),
+      !only && h('h2', {textContent: e.name}),
       e.sets.map((s, i) => h('div', {className: 'row'},
         warmButton(s, labels(e.sets)[i], render),
         ['weight', 'reps'].map(key => h('input', {value: s[key], placeholder: key === 'weight' ? 'kg' : 'Wdh.',
@@ -394,22 +453,91 @@ function editView() {
     h('p', {className: 'muted', textContent: 'Wiederholungen leeren, um einen Satz zu löschen.'}),
     button('Änderungen speichern', () => {
       const next = copy.map(e => ({name: e.name, sets: cleanSets(e.sets)}));
-      if (next.some(e => !e.sets)) return alert('Bitte nur gültige Zahlen eingeben.');
-      const kept = next.filter(e => e.sets.length);
-      if (!kept.length) return alert('Zum Löschen bitte „Training löschen“ verwenden.');
+      if (next.some(e => !e.sets)) return notify('Bitte nur gültige Zahlen eingeben.');
+      // Die übrigen Übungen des Trainings bleiben, wie und wo sie sind.
+      let i = 0;
+      const kept = w.entries.map(e => mine(e) ? next[i++] : e).filter(e => e.sets.length);
+      if (!kept.length) return notify('Zum Löschen bitte das Training in der Historie löschen.');
       w.entries = kept; save(); back();
     }, 'main')
   ];
 }
 
+// Alle Rekorde in zeitlicher Folge, gemessen wie beim Eintragen.
+function allRecords() {
+  const seen = new Map(), found = [];
+  data.workouts.forEach(w => w.entries.forEach(e => {
+    const key = e.name.trim().toLowerCase(), history = seen.get(key) || [];
+    const kinds = records(history, e.sets);
+    const best = (kind, field) => Math.max(...e.sets.filter((_, i) => kinds[i] === kind).map(s => num(s[field])));
+    if (kinds.includes('weight')) found.push({key, name: e.name, date: w.date, text: `${fmt(best('weight', 'weight'))} kg`});
+    if (kinds.includes('reps')) found.push({key, name: e.name, date: w.date, text: `${best('reps', 'reps')} Wdh.`});
+    seen.set(key, [...history, ...e.sets]);
+  }));
+  return found;
+}
+
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+function weekCard(found) {
+  const today = dayNo(Date.now()), monday = today - (new Date().getDay() + 6) % 7;
+  const inWeek = data.workouts.filter(w => dayNo(w.date) >= monday && dayNo(w.date) < monday + 7);
+  return h('div', {className: 'card'},
+    h('div', {className: 'title'}, h('h2', {textContent: 'Diese Woche'}),
+      h('span', {className: 'muted', textContent: plural(inWeek.length, 'Training', 'Trainings')})),
+    h('div', {className: 'week'}, Array.from({length: 7}, (_, i) => {
+      const n = monday + i, name = dayText(n, {weekday: 'short'}).replace('.', '');
+      const prs = found.filter(r => dayNo(r.date) === n);
+      const trained = inWeek.some(w => dayNo(w.date) === n);
+      let mark = h('div', {className: `dot${trained ? ' on' : ''}`});
+      if (prs.length) {
+        mark = button('', () => dialog({text: prs.map(r => recordLine(r))}), 'dot star');
+        mark.ariaLabel = `Rekorde am ${dayText(n, {weekday: 'long'})} ansehen`;
+        mark.append(icon('star'));
+      }
+      return h('div', {className: `weekday${n === today ? ' today' : ''}`}, h('div', {textContent: name}), mark);
+    })));
+}
+
+const recordLine = r => h('div', {className: 'record'}, icon('star'),
+  h('span', {className: 'grow', textContent: r.name}), h('b', {textContent: r.text}));
+
+// Höchstens fünf, neueste oben, jede Übung nur einmal.
+function recordCard(found) {
+  const latest = new Map();
+  // Rückwärts, damit je Übung der neueste zählt; „kg“ steht vor „Wdh.“ desselben Tages.
+  [...found].sort((a, b) => b.date - a.date).forEach(r => { if (!latest.has(r.key)) latest.set(r.key, r); });
+  if (!latest.size) return null;
+  return h('div', {className: 'card'}, h('h2', {textContent: 'Letzte Rekorde'}),
+    [...latest.values()].slice(0, 5).map(r => {
+      const line = recordLine(r);
+      const el = button('', () => dialog({title: r.name, text: day(r.date)}), 'plain');
+      el.append(line);
+      return el;
+    }));
+}
+
+function planButton(p) {
+  const last = data.workouts.filter(w => w.planId ? w.planId === p.id : w.plan === p.name).at(-1);
+  const ago = last && dayNo(Date.now()) - dayNo(last.date);
+  const when = !last ? 'noch nicht trainiert' : ago <= 0 ? 'zuletzt heute' : ago === 1 ? 'zuletzt gestern' : `zuletzt vor ${ago} Tagen`;
+  const el = button('', () => go({name: 'plan', id: p.id}), 'card plan');
+  el.append(h('div', {textContent: p.name}),
+    h('div', {className: 'muted', textContent: `${plural(p.exercises.length, 'Übung', 'Übungen')} · ${when}`}));
+  return el;
+}
+
 function plansView() {
+  const found = allRecords();
   return [
+    weekCard(found),
     h('h1', {textContent: 'Trainingspläne'}),
-    data.plans.map(p => button(p.name, () => go({name: 'plan', id: p.id}), 'card plan')),
+    data.plans.map(planButton),
     addForm('Neuer Plan, z. B. Oberkörper', name => {
       const p = {id: id(), name, exercises: []};
       data.plans.push(p); save(); go({name: 'plan', id: p.id});
-    })
+    }),
+    recordCard(found)
   ];
 }
 
@@ -436,6 +564,11 @@ function records(history, sets) {
   });
 }
 
+// Drei Sätze, der mittlere wird herausgezogen.
+const pickIcon = () => svg('svg', {viewBox: '0 0 22 20', width: 22, height: 20, fill: 'none', 'stroke-linecap': 'round', 'aria-hidden': 'true'},
+  svg('path', {d: 'M2 4.5H15M2 15.5H15', stroke: '#c3cbd6', 'stroke-width': 2}),
+  svg('path', {d: 'M7 10H20', stroke: '#ff6b6b', 'stroke-width': 2.4}));
+
 function exerciseCard(plan, ex) {
   const draft = data.drafts[plan.id] ||= {};
   const last = lastSets(ex.name);
@@ -457,19 +590,29 @@ function exerciseCard(plan, ex) {
     return el;
   };
   const picking = view.pick === ex.id && sets.length > 1;
-  const remove = i => { sets.splice(i, 1); view.pick = null; redraw(); };
-  const card = h('div', {className: 'card'},
+  const remove = i => { sets.splice(i, 1); save(); closeLayer(); };
+  const startPick = () => {
+    view.pick = ex.id;
+    openLayer(() => { view.pick = null; render(); });
+    render();
+    document.querySelector('.cancel')?.scrollIntoView({block: 'nearest'});
+  };
+  const card = h('div', {className: `card${picking ? ' picking' : ''}`},
     h('div', {className: 'title'}, h('h2', {textContent: ex.name}),
-      iconButton('pen', 'Übung umbenennen', () => {
-        const name = ask('Neuer Name der Übung', ex.name);
+      plan.exercises.indexOf(ex) > 0 && iconButton('up', 'Übung nach oben', () => {
+        const i = plan.exercises.indexOf(ex);
+        plan.exercises.splice(i - 1, 2, ex, plan.exercises[i - 1]); save(); render();
+      }),
+      iconButton('pen', 'Übung umbenennen', async () => {
+        const name = await ask('Neuer Name der Übung', ex.name);
         if (!name || name === ex.name) return;
-        if (plan.exercises.some(x => x !== ex && same(x.name, name))) return alert('Diese Übung ist schon im Plan.');
-        if (!same(name, ex.name) && sessions(name).length && !confirm(`Für „${name}“ gibt es schon eine Historie. Zusammenlegen?`)) return;
+        if (plan.exercises.some(x => x !== ex && same(x.name, name))) return notify('Diese Übung ist schon im Plan.');
+        if (!same(name, ex.name) && sessions(name).length && !await confirmBox(`Für „${name}“ gibt es schon eine Historie. Zusammenlegen?`, 'Zusammenlegen')) return;
         rename(ex.name, name); save(); render();
       })),
-    picking && h('div', {className: 'deltext', textContent: 'Welchen Satz löschen? Antippen.'}),
+    picking && h('div', {className: 'deltext keep', textContent: 'Welchen Satz möchtest du löschen?'}),
     h('div', {className: 'muted', textContent: last ? `Zuletzt am ${day(last.date)}` : 'Noch kein Eintrag'}),
-    sets.map((s, i) => rows[i] = h('div', picking ? {className: 'row pick', role: 'button', tabIndex: 0,
+    sets.map((s, i) => rows[i] = h('div', picking ? {className: 'row pick keep', role: 'button', tabIndex: 0,
       ariaLabel: `Satz ${names[i]} löschen`, onclick: () => remove(i)} : {className: 'row'},
       // Bei einem Rekord zeigt der Knopf statt der Nummer den Stern.
       (b => { b.append(icon('star')); return b; })(warmButton(s, names[i], redraw)),
@@ -477,6 +620,7 @@ function exerciseCard(plan, ex) {
       field(i, 'weight', 'kg', 'decimal'),
       field(i, 'reps', 'Wdh.', 'numeric'),
       sets.length > 1 && upButton(sets, i, redraw))),
+    picking && button('Abbrechen', closeLayer, 'cancel keep'),
     h('div', {className: 'row'},
       last && button('Wie letztes Mal', () => {
         // Noch nichts eingetragen: letztes Training samt Reihenfolge übernehmen.
@@ -489,16 +633,11 @@ function exerciseCard(plan, ex) {
       }),
       button('Pause', () => rest(data.restSeconds || 90))),
     h('div', {className: 'row tools'},
-      !picking && button('+ Satz', () => { const p = sets.at(-1); sets.push({weight: p ? p.weight : '', reps: ''}); save(); render(); }),
-      sets.length > 1 && button(picking ? 'Abbrechen' : 'Satz löschen', () => { view.pick = picking ? null : ex.id; render(); }),
+      button('+ Satz', () => { const p = sets.at(-1); sets.push({weight: p ? p.weight : '', reps: ''}); save(); render(); }),
+      sets.length > 1 && (b => { b.prepend(pickIcon()); return b; })(button('Satz löschen', startPick, 'withicon')),
       h('div', {className: 'grow'}),
-      plan.exercises.indexOf(ex) > 0 && iconButton('up', 'Übung nach oben', () => {
-        const i = plan.exercises.indexOf(ex);
-        plan.exercises.splice(i - 1, 2, ex, plan.exercises[i - 1]); save(); render();
-      }),
-      h('div', {className: 'grow'}),
-      iconButton('bucket', 'Übung entfernen', () => {
-        if (!confirm(`„${ex.name}“ aus dem Plan entfernen? Die Historie bleibt.`)) return;
+      iconButton('bucket', 'Übung entfernen', async () => {
+        if (!await confirmBox(`„${ex.name}“ aus dem Plan entfernen?`, 'Entfernen', true, 'Die Historie bleibt.')) return;
         plan.exercises = plan.exercises.filter(x => x.id !== ex.id);
         delete draft[ex.id]; save(); render();
       }, 'del')));
@@ -506,26 +645,26 @@ function exerciseCard(plan, ex) {
   return card;
 }
 
-function finish(plan) {
+async function finish(plan) {
   const draft = data.drafts[plan.id] || {};
   const entries = [];
   let incomplete = false;
   for (const ex of plan.exercises) {
     const raw = draft[ex.id] || [];
     const sets = cleanSets(raw);
-    if (!sets) return alert(`Bitte bei „${ex.name}“ nur gültige Zahlen eingeben.`);
+    if (!sets) return notify(`Bitte bei „${ex.name}“ nur gültige Zahlen eingeben.`);
     if (raw.some(x => x.weight.trim() && !x.reps.trim())) incomplete = true;
     if (sets.length) entries.push({name: ex.name, sets});
   }
-  if (!entries.length) return alert('Trage zuerst bei mindestens einem Satz die Wiederholungen ein.');
-  if (incomplete && !confirm('Sätze ohne Wiederholungen werden nicht gespeichert. Trotzdem speichern?')) return;
+  if (!entries.length) return notify('Trage zuerst bei mindestens einem Satz die Wiederholungen ein.');
+  if (incomplete && !await confirmBox('Trotzdem speichern?', 'Speichern', false, 'Sätze ohne Wiederholungen werden nicht gespeichert.')) return;
   const records = entries.filter(e => {
     const before = counted(sessions(e.name)), [now] = counted([e]);
     if (!before.length || !now) return false;
     const m = metric([...before, now]);
     return m.of(now) > Math.max(...before.map(m.of));
   }).map(e => e.name);
-  data.workouts.push({id: id(), date: Date.now(), plan: plan.name, entries});
+  data.workouts.push({id: id(), date: Date.now(), plan: plan.name, planId: plan.id, entries});
   rest(0);
   delete data.drafts[plan.id];
   save(); go({name: 'history', records});
@@ -538,7 +677,7 @@ function reorderView(plan) {
     [list[i], list[to]] = [list[to], list[i]];
     save(); render();
   };
-  const done = () => { view.reorder = false; render(); scrollTo(0, 0); };
+  const done = () => closeLayer();
   return [
     h('h1', {textContent: 'Reihenfolge'}),
     h('div', {className: 'card'}, plan.exercises.map((ex, i) => h('div', {className: 'row'},
@@ -555,23 +694,30 @@ function planView() {
   return [
     button('‹ Zurück', back, 'back'),
     h('div', {className: 'title'}, h('h1', {textContent: plan.name}),
-      iconButton('pen', 'Plan umbenennen', () => {
-        const name = ask('Neuer Name des Plans', plan.name);
-        if (name) { plan.name = name; save(); render(); }
+      iconButton('pen', 'Plan umbenennen', async () => {
+        const name = await ask('Neuer Name des Plans', plan.name);
+        if (!name) return;
+        // Ältere Trainings merken sich den Plan, damit „zuletzt“ erhalten bleibt.
+        data.workouts.forEach(w => { if (w.plan === plan.name) w.planId ||= plan.id; });
+        plan.name = name; save(); render();
       })),
-    h('div', {className: 'row'}, button(`Pausenlänge: ${data.restSeconds || 90} s`, () => {
-      const v = Number(ask('Pause in Sekunden', data.restSeconds || 90));
+    h('div', {className: 'row'}, button(`Pausenlänge: ${data.restSeconds || 90} s`, async () => {
+      const v = Number(await ask('Pause in Sekunden', data.restSeconds || 90, 'numeric'));
       if (v > 0 && v <= 900) { data.restSeconds = Math.round(v); save(); render(); }
     })),
-    plan.exercises.length > 1 && button('Reihenfolge ändern', () => { view.reorder = true; view.pick = null; render(); scrollTo(0, 0); }),
+    plan.exercises.length > 1 && button('Reihenfolge ändern', () => {
+      view.reorder = true;
+      openLayer(() => { view.reorder = false; render(); scrollTo(0, 0); });
+      render(); scrollTo(0, 0);
+    }),
     plan.exercises.map(ex => exerciseCard(plan, ex)),
     addForm('Neue Übung hinzufügen', name => {
-      if (plan.exercises.some(x => same(x.name, name))) return alert('Diese Übung ist schon im Plan.');
+      if (plan.exercises.some(x => same(x.name, name))) return notify('Diese Übung ist schon im Plan.');
       plan.exercises.push({id: id(), name}); save(); render();
     }),
     plan.exercises.length > 0 && button('Training speichern', () => finish(plan), 'main'),
-    button('Plan löschen', () => {
-      if (!confirm(`Plan „${plan.name}“ löschen? Die Historie bleibt.`)) return;
+    button('Plan löschen', async () => {
+      if (!await confirmBox(`Plan „${plan.name}“ löschen?`, 'Löschen', true, 'Die Historie bleibt.')) return;
       data.plans = data.plans.filter(p => p !== plan);
       delete data.drafts[plan.id]; save(); back();
     }, 'link del')
@@ -603,18 +749,41 @@ function historyView() {
       h('div', {className: 'row wrap'}, exerciseNames().map(n => button(n, () => go({name: 'history', exercise: n}))))),
     !list.length && h('p', {className: 'muted', textContent: 'Noch keine Trainings gespeichert.'}),
     list.map(w => workoutCard(w, filter,
-      w.shown.map(e => h('div', {},
+      w.shown.map(e => h('div', {className: 'entry'},
         button(e.name, () => go({name: 'history', exercise: e.name}), 'link'),
         setList(e.sets))),
-      !filter && h('div', {className: 'row'},
-        iconButton('pen', 'Training bearbeiten', () => go({name: 'edit', id: w.id})),
-        h('div', {className: 'grow'}),
-        button('Training löschen', () => {
-          if (!confirm('Dieses Training wirklich löschen?')) return;
-          data.workouts = data.workouts.filter(x => x.id !== w.id); save(); render();
-        }, 'link del')))),
-    !filter && backupCard()
+      iconButton('pen', filter ? 'Übung an diesem Tag bearbeiten' : 'Training bearbeiten',
+        () => go({name: 'edit', id: w.id, ...(filter && {exercise: filter})}), 'corner'),
+      !filter && iconButton('bucket', 'Training löschen', async () => {
+        if (!await confirmBox('Dieses Training wirklich löschen?', 'Löschen', true)) return;
+        data.workouts = data.workouts.filter(x => x.id !== w.id); save(); render();
+      }, 'del foot'))),
+    !filter && backupCard(),
+    !filter && data.workouts.length > 0 && button('Alle Trainingsdaten löschen', async () => {
+      const n = data.workouts.length;
+      if (!await confirmWipe('Alle Trainingsdaten löschen?',
+        `Deine gesamte Historie (${plural(n, 'gespeichertes Training', 'gespeicherte Trainings')}) wird endgültig gelöscht. Deine Pläne und Übungen bleiben.`)) return;
+      data.workouts = []; data.drafts = {}; view.records = []; save(); render();
+    }, 'wipe'),
+    filter && list.length > 0 && button('Historie dieser Übung löschen', async () => {
+      if (!await confirmWipe(`Historie von „${filter}“ löschen?`,
+        `Die gesamte Historie von ${filter} (${plural(list.length, 'Session', 'Sessions')}) wird endgültig gelöscht. Die Übung bleibt im Plan.`)) return;
+      data.workouts.forEach(w => { w.entries = w.entries.filter(e => !same(e.name, filter)); });
+      data.workouts = data.workouts.filter(w => w.entries.length);
+      save(); back();
+    }, 'wipe')
   ];
+}
+
+async function saveBackup() {
+  const f = new File([JSON.stringify(data)], `gym-backup-${new Date().toISOString().slice(0, 10)}.json`, {type: 'application/json'});
+  if (navigator.canShare?.({files: [f]})) {
+    try { return await navigator.share({files: [f]}); }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = h('a', {href: URL.createObjectURL(f), download: f.name});
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 function backupCard() {
@@ -622,23 +791,14 @@ function backupCard() {
     try {
       const next = JSON.parse(await file.files[0].text());
       if (!Array.isArray(next.plans) || !Array.isArray(next.workouts)) throw 0;
-      if (!confirm('Alle aktuellen Daten durch das Backup ersetzen?')) return;
+      if (!await confirmBox('Alle aktuellen Daten durch das Backup ersetzen?', 'Ersetzen', true)) return;
       data = {...empty(), ...next}; save(); go({name: 'history'});
-    } catch { alert('Das ist kein gültiges Backup.'); }
+    } catch { notify('Das ist kein gültiges Backup.'); }
   }});
   return h('div', {className: 'card'},
     h('h2', {textContent: 'Backup'}),
     h('div', {className: 'row'},
-      button('Speichern', async () => {
-        const f = new File([JSON.stringify(data)], `gym-backup-${new Date().toISOString().slice(0, 10)}.json`, {type: 'application/json'});
-        if (navigator.canShare?.({files: [f]})) {
-          try { return await navigator.share({files: [f]}); }
-          catch (e) { if (e.name === 'AbortError') return; }
-        }
-        const a = h('a', {href: URL.createObjectURL(f), download: f.name});
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-      }),
+      button('Speichern', saveBackup),
       button('Laden', () => file.click()),
       file));
 }
@@ -648,7 +808,23 @@ function render() {
   document.getElementById('app').replaceChildren(...views[view.name]().flat().filter(Boolean));
   document.getElementById('tab-plans').className = ['history', 'edit'].includes(view.name) ? '' : 'on';
   document.getElementById('tab-history').className = ['history', 'edit'].includes(view.name) ? 'on' : '';
+  dimForPick();
 }
+
+// Beim Satz-Löschen ist alles außer den Sätzen und „Abbrechen“ unscharf und gesperrt.
+function dimForPick() {
+  const app = document.getElementById('app'), card = app.querySelector('.card.picking');
+  document.body.classList.toggle('picking', !!card);
+  const dim = (el, on) => { el.inert = on; el.classList.toggle('dim', on); };
+  dim(document.querySelector('nav'), !!card);
+  dim(document.getElementById('rest'), !!card);
+  if (card) [...app.children, ...card.children].forEach(el => { if (el !== card && !el.classList.contains('keep')) dim(el, true); });
+}
+// Ein Tipp ins Unscharfe beendet nur das Löschen.
+document.addEventListener('click', e => {
+  if (!document.body.classList.contains('picking') || e.target.closest('.keep, .overlay')) return;
+  e.preventDefault(); e.stopPropagation(); closeLayer();
+}, true);
 document.getElementById('tab-plans').onclick = () => go({name: 'plans'});
 document.getElementById('tab-history').onclick = () => go({name: 'history'});
 render();

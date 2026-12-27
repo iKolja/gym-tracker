@@ -49,9 +49,10 @@ details[open]>summary::after{content:'▾'}details[open]>summary{margin-bottom:8
 .row>.last{flex:0 0 60px;font-size:14px;color:#9aa4b0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 button.icon{display:grid;place-items:center;flex:0 0 48px;width:48px;padding:0;color:#8ab4f8;background:none}
 button.icon.del{color:#f28b82}
-.row.pick{cursor:pointer;border:1px solid #f28b82;border-radius:10px;padding:4px}.row.pick>*{pointer-events:none}
+.row.pick{cursor:pointer;border:3px solid #ff6b6b;border-radius:10px;padding:4px;scroll-margin-bottom:100px}.row.pick>*{pointer-events:none}
 .deltext{color:#f28b82;font-weight:600}
 .title{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.title>.icon{flex:0 0 48px}
 .title>h1,.title>h2{flex:1;min-width:0;margin:0}main>.title{margin:16px 0 8px}
 .toggle{position:relative;display:flex;align-items:center;gap:2px}
 .toggle .num{width:38px;padding:0;font-weight:700}
@@ -67,6 +68,39 @@ button.add{display:grid;place-items:center;flex:0 0 88px;color:#8ab4f8}
 .row.pr>.num>svg{display:block;width:26px;height:26px}
 .row>input.hit{border:2px solid #4ade80;background:#14532d;font-weight:800}
 .swipe,.chart svg{touch-action:pan-y}
+button.plan .muted{margin-top:4px}
+.dim{filter:blur(3px);opacity:.45}body.picking{cursor:pointer}
+button.cancel{display:block;width:100%;min-height:52px;margin:10px 0 14px;font-size:17px;font-weight:700;border:2px solid #eef1f4;background:#2b333e;scroll-margin-bottom:100px}
+button.withicon{display:flex;align-items:center;gap:8px}
+body.modal main,body.modal nav,body.modal #rest{filter:blur(3px);opacity:.45}
+.overlay{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;padding:20px;background:#0006;overflow:auto}
+.overlay.top{align-items:flex-start;padding-top:calc(16vh + env(safe-area-inset-top))}
+.dialog{width:100%;max-width:420px;margin:auto;background:#1b2027;border:1px solid #3b82f6;border-radius:16px;padding:18px;box-shadow:0 12px 40px #000a}
+.dialog.top{margin:0 auto}
+.dialog.danger{border:2px solid #ff6b6b}
+.dialog h2{font-size:19px;margin:0 0 10px}.dialog p{margin:0 0 8px}
+.dialog>button,.dialog>input{display:block;width:100%;min-height:50px;margin-top:10px}
+.dialog>button.red{background:#d64545;border-color:#d64545;color:#fff;font-weight:700}
+.dialog>button.apart{margin-top:22px}
+button.wipe{display:block;width:100%;min-height:48px;margin:20px 0 8px;background:none;border-color:#ff6b6b;color:#ff8a80}
+.week{display:flex;margin-top:10px}
+.weekday{flex:1;min-width:0;text-align:center;font-size:12px;color:#9aa4b0}
+.weekday.today{color:#eef1f4;font-weight:700}
+.dot{box-sizing:border-box;width:30px;height:30px;margin:8px auto 2px;border-radius:50%;border:2px solid #333c48}
+.dot.on{border:0;background:#3b82f6}
+.today>.dot:not(.star){outline:2px solid #eef1f4;outline-offset:2px}
+button.dot.star{display:grid;place-items:center;min-height:0;padding:0;border:0;background:none;color:#4ade80;overflow:visible}
+.dot.star>svg{width:44px;height:44px;stroke-width:1.4;margin:-7px}
+.record{display:flex;gap:8px;align-items:center;margin:6px 0}.record>.grow{flex:1;min-width:0;text-align:left;overflow-wrap:anywhere}
+.record>svg{flex:none;width:20px;height:20px;color:#4ade80}.record>b{color:#4ade80;font-weight:400;white-space:nowrap}
+button.plain{display:block;width:100%;border:0;background:none;padding:0;min-height:40px}
+details.card{position:relative}
+details.card[open]{min-height:178px}
+div.card>.corner{position:absolute;right:12px;top:12px}
+details.card>.corner{position:absolute;right:12px;top:60px}
+.card>.foot{position:absolute;right:12px;bottom:12px}
+div.card:has(>.corner){position:relative;min-height:70px}
+.card:has(>.corner)>.entry{padding-right:56px}
 nav button{flex:1}nav button.on{border-color:#3b82f6}
 </style>
 </head>
