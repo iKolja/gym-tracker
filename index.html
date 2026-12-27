@@ -32,7 +32,7 @@ nav{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;background:#1b20
 #rest{position:fixed;left:16px;right:16px;bottom:calc(76px + env(safe-area-inset-bottom));background:#3b82f6;color:#fff;font-weight:600}
 body:has(#rest:not([hidden])){padding-bottom:calc(140px + env(safe-area-inset-bottom))}
 button.plan{display:block;width:100%;border:0;background:#1b2027;text-align:left;min-height:72px;overflow-wrap:anywhere}
-select{width:100%}button:disabled{opacity:.35}
+button:disabled{opacity:.35}
 .chart{position:relative;margin-top:8px}.chart svg{display:block}
 .popup{position:absolute;top:0;background:#252c35;border:1px solid #3b82f6;border-radius:8px;padding:8px 10px;font-size:14px;white-space:nowrap}
 .popup[hidden]{display:none}
@@ -44,9 +44,14 @@ details[open]>summary::after{content:'▾'}details[open]>summary{margin-bottom:8
 .row>.num{flex:0 0 38px;padding:0;font-weight:700}
 .num.warm{color:#f5c542;border-color:#f5c542}.warmtext{color:#f5c542}
 .row>.up{flex:0 0 32px;padding:0}
-.row>input{flex:1;min-width:0;padding:8px}
+.fields{display:flex;flex-wrap:wrap;gap:6px;flex:1;min-width:0}.fields>input{flex:1 1 64px;width:64px;min-width:0;padding:8px}
+.grow>button{width:100%}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 12px}.chip{padding:8px 12px;font-size:14px}.chip.on{background:#3b82f6;border-color:#3b82f6;color:#fff}
+.picker{margin:12px 0}.picker[hidden]{display:none}
+.bubble.range{width:170px;padding:4px 0}.range button{display:flex;justify-content:space-between;width:100%;border:0;background:none;padding:8px 14px;font-size:15px}
+.range button.on{color:#8ab4f8;font-weight:600}.range button.on::after{content:'✓'}
 .row{gap:6px}
-.row>.last{flex:0 0 60px;font-size:14px;color:#9aa4b0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row>.last{flex:0 0 60px;font-size:14px;color:#9aa4b0;overflow-wrap:anywhere}
 button.icon{display:grid;place-items:center;flex:0 0 48px;width:48px;padding:0;color:#8ab4f8;background:none}
 button.icon.del{color:#f28b82}
 .row.pick{cursor:pointer;background:#252c35;border-radius:10px;padding:4px;scroll-margin-bottom:100px}.row.pick>*{pointer-events:none}
@@ -68,7 +73,7 @@ button.add{display:grid;place-items:center;flex:0 0 88px;color:#8ab4f8}
 .row.pr::after{content:'PR';position:absolute;top:-13px;right:44px;background:#4ade80;color:#111418;font-size:11px;font-weight:800;line-height:1;border-radius:6px;padding:3px 8px}
 .row.pr>.num{font-size:0;background:none;border-color:transparent;color:#4ade80;display:grid;place-items:center}
 .row.pr>.num>svg{display:block;width:26px;height:26px}
-.row>input.hit{border:2px solid #4ade80;background:#14532d;font-weight:800}
+.fields>input.hit{border:2px solid #4ade80;background:#14532d;font-weight:800}
 .swipe,.chart svg{touch-action:pan-y}
 button.plan .muted{margin-top:4px}
 button.plan.running{box-shadow:inset 4px 0 0 #3b82f6}
