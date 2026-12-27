@@ -140,8 +140,8 @@ const notify = text => dialog({text, buttons: [{label: 'OK', value: true, classN
 const confirmBox = (title, ok, del, text, danger) => dialog({title, text, danger,
   buttons: [{label: ok, value: true, className: del ? 'red' : 'main'}, {label: 'Abbrechen', value: false}]});
 
-// Kleines Kästchen direkt an der angetippten Stelle. Jeder Tipp, Scrollen oder „Zurück“ schließt es.
-function bubble(anchor, content) {
+// Kleines Kästchen direkt an der angetippten Stelle (mit „over“ genau darauf). Jeder Tipp, Scrollen oder „Zurück“ schließt es.
+function bubble(anchor, content, over) {
   const box = h('div', {className: 'bubble', role: 'status'}, content);
   const overlay = h('div', {className: 'overlay clear', onclick: () => closeLayer()}, box);
   const scrolled = () => closeLayer();
@@ -150,7 +150,7 @@ function bubble(anchor, content) {
   const r = anchor.getBoundingClientRect(), w = box.offsetWidth, high = box.offsetHeight;
   const below = r.bottom + 4, limit = document.querySelector('nav').getBoundingClientRect().top;
   box.style.left = `${Math.max(12, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 12))}px`;
-  box.style.top = `${below + high <= limit ? below : r.top - high - 4}px`;
+  box.style.top = `${over ? r.top + (r.height - high) / 2 : below + high <= limit ? below : r.top - high - 4}px`;
   addEventListener('scroll', scrolled);
 }
 // Für alles, was Trainingsdaten endgültig entfernt.
@@ -526,7 +526,7 @@ function recordCard(found) {
   return h('div', {className: 'card'}, h('h2', {textContent: 'Letzte Rekorde'}),
     [...latest.values()].slice(0, 5).map(r => {
       const line = recordLine(r);
-      const el = button('', () => bubble(el, day(r.date)), 'plain');
+      const el = button('', () => bubble(el, day(r.date), true), 'plain');
       el.append(line);
       return el;
     }));
@@ -536,7 +536,9 @@ function planButton(p) {
   const last = data.workouts.filter(w => w.planId ? w.planId === p.id : w.plan === p.name).at(-1);
   const ago = last && dayNo(Date.now()) - dayNo(last.date);
   const when = !last ? 'noch nicht trainiert' : ago <= 0 ? 'zuletzt heute' : ago === 1 ? 'zuletzt gestern' : `zuletzt vor ${ago} Tagen`;
-  const el = button('', () => go({name: 'plan', id: p.id}), 'card plan');
+  // Schon etwas eingetragen, aber noch nicht gespeichert: hervorheben.
+  const running = p.exercises.some(x => data.drafts[p.id]?.[x.id]?.some(s => s.weight || s.reps));
+  const el = button('', () => go({name: 'plan', id: p.id}), `card plan${running ? ' running' : ''}`);
   el.append(h('div', {textContent: p.name}),
     h('div', {className: 'muted', textContent: `${plural(p.exercises.length, 'Übung', 'Übungen')} · ${when}`}));
   return el;
