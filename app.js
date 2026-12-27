@@ -51,6 +51,8 @@ const ICONS = {
   up: 'M12 19V5M6 11l6-6 6 6',
   down: 'M12 5v14M6 13l6 6 6-6',
   pen: 'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3',
+  plus: 'M12 5v14M5 12h14',
+  star: 'M12 3l2.6 5.8 6.4.7-4.8 4.3 1.3 6.2L12 16.8 6.5 20l1.3-6.2L3 9.5l6.4-.7z',
   bucket: 'M5 7a7 2.6 0 1 0 14 0a7 2.6 0 1 0-14 0M5 7l2 11c0 1.3 2.2 2.2 5 2.2s5-.9 5-2.2l2-11'
 };
 const svg = (tag, attrs, ...children) => {
@@ -59,12 +61,13 @@ const svg = (tag, attrs, ...children) => {
   el.append(...children);
   return el;
 };
+const icon = name => svg('svg', {viewBox: '0 0 24 24', width: 24, height: 24, fill: 'none', stroke: 'currentColor',
+    'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true'},
+    svg('path', {d: ICONS[name]}));
 function iconButton(name, label, onclick, className = '') {
   const el = button('', onclick, `icon ${className}`);
   el.ariaLabel = el.title = label;
-  el.append(svg('svg', {viewBox: '0 0 24 24', width: 24, height: 24, fill: 'none', stroke: 'currentColor',
-    'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true'},
-    svg('path', {d: ICONS[name]})));
+  el.append(icon(name));
   return el;
 }
 const show = next => { view = next; render(); scrollTo(0, 0); };
@@ -99,7 +102,7 @@ function addForm(placeholder, onAdd) {
     e.preventDefault();
     const v = input.value.trim();
     if (v) onAdd(v);
-  }}, h('div', {className: 'grow'}, input), h('button', {textContent: 'Hinzufügen'}));
+  }}, h('div', {className: 'grow'}, input), h('button', {className: 'add', ariaLabel: 'Hinzufügen'}, icon('plus')));
 }
 
 function lastSets(name) {
@@ -172,9 +175,10 @@ function chart(all, span, m) {
   // Die Linie läuft zum Training davor bzw. danach weiter, auch außerhalb des Fensters.
   const before = trained.filter(d => d.n < span.first).at(-1), after = trained.find(d => d.n > span.last);
   const path = [before, ...shown, after].filter(Boolean);
-  if (!shown.length && !before) return h('p', {className: 'muted', textContent: 'Keine Trainings in diesem Zeitraum.'});
+  if (!trained.length) return h('p', {className: 'muted', textContent: 'Keine Trainings in diesem Zeitraum.'});
 
-  const values = shown.flatMap(d => d.sets.map(value));
+  // Ist der Zeitraum leer, stammt die Skala vom Training davor, sonst danach.
+  const values = (shown.length ? shown : [before || after]).flatMap(d => d.sets.map(value));
   const reach = [...values, ...(before ? [before.mean] : []), ...(after ? [after.mean] : [])];
   let min = Math.min(...reach), max = Math.max(...reach);
   const pad = (max - min) * 0.1 || 2.5;
@@ -203,19 +207,55 @@ function chart(all, span, m) {
   // Ein eigenes <svg> schneidet die Linie an den Rändern der Zeichenfläche ab.
   root.append(svg('svg', {x: left, y: 0, width: right - left, height: H, viewBox: `${left} 0 ${right - left} ${H}`}, line));
 
-  const most = Math.max(1, ...shown.map(d => d.sets.length));
-  const numbers = length === 7 && m.weighted && most * 19 <= band;
-  shown.forEach(d => {
-    // In schmalen Spalten reicht ein Punkt je Gewicht und Satzart.
-    const dots = band >= 20 ? d.sets : [...new Map(d.sets.map(s => [`${value(s)}${!!s.warm}`, s])).values()];
-    const gap = band >= 20 ? (numbers ? 19 : Math.min(11, (band - 4) / dots.length)) : 0;
-    const radius = numbers ? 9 : band >= 20 ? Math.min(5, Math.max(2.5, gap / 2)) : Math.max(1.8, Math.min(4, band / 2));
-    dots.forEach((s, k) => {
-      const cx = x(d.n) + (k - (dots.length - 1) / 2) * gap, cy = y(value(s));
-      root.append(svg('circle', {cx, cy, r: radius, fill: s.warm ? '#f5c542' : '#8ab4f8', stroke: '#111418', 'stroke-width': radius > 3 ? 1 : 0}));
-      if (numbers) root.append(text({x: cx, y: cy + 3.5, fill: '#111418', 'font-size': 10, 'font-weight': 700, 'text-anchor': 'middle'}, s.reps));
+  if (length === 7 && m.weighted) shown.forEach(d => capsules(d, x(d.n)));
+  else dots();
+
+  // Eine Kapsel je Gewicht und Satzart mit den Wiederholungen darin.
+  function capsules(d, cx) {
+    const groups = new Map();
+    d.sets.forEach(s => {
+      const key = `${value(s)}${!!s.warm}`;
+      if (!groups.has(key)) groups.set(key, {value: value(s), warm: s.warm, reps: []});
+      groups.get(key).reps.push(s.reps);
     });
-  });
+    const list = [...groups.values()].sort((a, b) => b.value - a.value).map(g => {
+      // Ab vier Sätzen zweizeilig; keine Zeile breiter als eine Tagesspalte.
+      const per = g.reps.length > 3 ? Math.ceil(g.reps.length / 2) : 3, lines = [[]];
+      g.reps.forEach(r => {
+        const line = lines.at(-1);
+        if (line.length && (line.length === per || [...line, r].join('·').length > 6)) lines.push([r]);
+        else line.push(r);
+      });
+      const texts = lines.map(l => l.join('·'));
+      return {...g, texts, width: Math.max(18, Math.max(...texts.map(t => t.length)) * 5.6 + 8), height: texts.length * 11 + 7, y: y(g.value)};
+    });
+    // Überlappende Kapseln auseinanderschieben, ohne unten hinauszuragen.
+    let edge = 0;
+    list.forEach(c => { c.y = Math.max(c.y, edge + c.height / 2 + 1); edge = c.y + c.height / 2; });
+    edge = bottom + 8;
+    list.slice().reverse().forEach(c => { c.y = Math.min(c.y, edge - c.height / 2); edge = c.y - c.height / 2 - 1; });
+    list.forEach(c => {
+      root.append(svg('rect', {class: 'capsule', x: cx - c.width / 2, y: c.y - c.height / 2, width: c.width, height: c.height,
+        rx: 9, fill: c.warm ? '#f5c542' : '#8ab4f8', stroke: '#111418'}));
+      c.texts.forEach((t, i) => root.append(text({x: cx, y: c.y - c.height / 2 + 12.5 + i * 11, fill: '#111418',
+        'font-size': 10.5, 'font-weight': 700, 'text-anchor': 'middle'}, t)));
+    });
+  }
+
+  function dots() {
+    shown.forEach(d => {
+      // In schmalen Spalten reicht ein Punkt je Gewicht und Satzart.
+      const points = band >= 20 ? d.sets : [...new Map(d.sets.map(s => [`${value(s)}${!!s.warm}`, s])).values()];
+      const gap = band >= 20 ? Math.min(11, (band - 4) / points.length) : 0;
+      const radius = band >= 20 ? Math.min(5, Math.max(2.5, gap / 2)) : Math.max(1.8, Math.min(4, band / 2));
+      points.forEach((s, k) => root.append(svg('circle', {cx: x(d.n) + (k - (points.length - 1) / 2) * gap, cy: y(value(s)),
+        r: radius, fill: s.warm ? '#f5c542' : '#8ab4f8', stroke: '#111418', 'stroke-width': radius > 3 ? 1 : 0})));
+    });
+  }
+
+  if (!shown.length) root.append(
+    svg('rect', {x: (left + right) / 2 - 105, y: (top + bottom) / 2 - 17, width: 210, height: 28, rx: 8, fill: '#1b2027'}),
+    text({class: 'empty', x: (left + right) / 2, y: (top + bottom) / 2 + 1, 'text-anchor': 'middle', 'font-size': 12}, 'Kein Training in diesem Zeitraum'));
 
   // Beschriftung: Wochentage, Montage oder Monatsanfänge, je nach Zeitraum.
   const label = (n, content) => root.append(text({x: x(n), y: bottom + 20, 'text-anchor': 'middle', 'font-size': 10}, content));
@@ -373,19 +413,52 @@ function plansView() {
   ];
 }
 
+// Welches Feld macht den Satz zum Rekord? 'weight', 'reps' oder keines. Verglichen
+// wird mit allen gespeicherten und den früheren Sätzen von heute, ohne Aufwärmsätze.
+function records(history, sets) {
+  const read = s => {
+    const weight = s.weight.trim().replace(',', '.'), reps = s.reps.trim();
+    const valid = /^[1-9]\d*$/.test(reps) && (!weight || /^\d+(\.\d+)?$/.test(weight));
+    return !s.warm && valid ? {weight: Number(weight), reps: Number(reps)} : null;
+  };
+  const done = history.map(read).filter(Boolean);
+  const first = !done.length;
+  return sets.map(s => {
+    const now = read(s);
+    if (!now || first) return null;
+    // Ohne Gewicht bei einer Gewichtsübung fehlt vermutlich nur die Eingabe.
+    const missing = !now.weight && done.some(x => x.weight);
+    const heavier = done.filter(x => x.weight >= now.weight);
+    const kind = missing ? null : !heavier.length || now.weight > Math.max(...done.map(x => x.weight)) ? 'weight'
+      : now.reps > Math.max(...heavier.map(x => x.reps)) ? 'reps' : null;
+    done.push(now);
+    return kind;
+  });
+}
+
 function exerciseCard(plan, ex) {
   const draft = data.drafts[plan.id] ||= {};
   const last = lastSets(ex.name);
   const sets = draft[ex.id] ||= last ? last.sets.map(s => ({weight: '', reps: '', ...(s.warm && {warm: true})})) : [{weight: '', reps: ''}];
   const names = labels(sets), redraw = () => { save(); render(); };
-  const field = (i, key, placeholder, mode) => h('input', {
-    value: sets[i][key], placeholder, inputMode: mode,
-    ariaLabel: `${ex.name}, Satz ${i + 1}, ${key === 'weight' ? 'Gewicht' : 'Wiederholungen'}`,
-    oninput: e => { sets[i][key] = e.target.value; save(); }
+  const history = sessions(ex.name).flatMap(x => x.sets), rows = [];
+  // Markiert Rekorde schon beim Tippen, ohne die Felder neu aufzubauen.
+  const mark = () => records(history, sets).forEach((kind, i) => {
+    rows[i].classList.toggle('pr', !!kind);
+    for (const key of ['weight', 'reps']) rows[i].querySelector(`[data-key=${key}]`).classList.toggle('hit', kind === key);
   });
+  const field = (i, key, placeholder, mode) => {
+    const el = h('input', {
+      value: sets[i][key], placeholder, inputMode: mode,
+      ariaLabel: `${ex.name}, Satz ${i + 1}, ${key === 'weight' ? 'Gewicht' : 'Wiederholungen'}`,
+      oninput: e => { sets[i][key] = e.target.value; save(); mark(); }
+    });
+    el.dataset.key = key;
+    return el;
+  };
   const picking = view.pick === ex.id && sets.length > 1;
   const remove = i => { sets.splice(i, 1); view.pick = null; redraw(); };
-  return h('div', {className: 'card'},
+  const card = h('div', {className: 'card'},
     h('div', {className: 'title'}, h('h2', {textContent: ex.name}),
       iconButton('pen', 'Übung umbenennen', () => {
         const name = ask('Neuer Name der Übung', ex.name);
@@ -395,10 +468,11 @@ function exerciseCard(plan, ex) {
         rename(ex.name, name); save(); render();
       })),
     picking && h('div', {className: 'deltext', textContent: 'Welchen Satz löschen? Antippen.'}),
-    h('div', {className: 'muted', textContent: last ? `Links: zuletzt am ${day(last.date)}` : 'Noch kein Eintrag'}),
-    sets.map((s, i) => h('div', picking ? {className: 'row pick', role: 'button', tabIndex: 0,
+    h('div', {className: 'muted', textContent: last ? `Zuletzt am ${day(last.date)}` : 'Noch kein Eintrag'}),
+    sets.map((s, i) => rows[i] = h('div', picking ? {className: 'row pick', role: 'button', tabIndex: 0,
       ariaLabel: `Satz ${names[i]} löschen`, onclick: () => remove(i)} : {className: 'row'},
-      warmButton(s, names[i], redraw),
+      // Bei einem Rekord zeigt der Knopf statt der Nummer den Stern.
+      (b => { b.append(icon('star')); return b; })(warmButton(s, names[i], redraw)),
       last && h('span', {className: 'last', textContent: lastValue(matching(last.sets, sets, i))}),
       field(i, 'weight', 'kg', 'decimal'),
       field(i, 'reps', 'Wdh.', 'numeric'),
@@ -414,11 +488,10 @@ function exerciseCard(plan, ex) {
         save(); render();
       }),
       button('Pause', () => rest(data.restSeconds || 90))),
-    h('div', {className: 'row'},
+    h('div', {className: 'row tools'},
       !picking && button('+ Satz', () => { const p = sets.at(-1); sets.push({weight: p ? p.weight : '', reps: ''}); save(); render(); }),
       sets.length > 1 && button(picking ? 'Abbrechen' : 'Satz löschen', () => { view.pick = picking ? null : ex.id; render(); }),
-      h('div', {className: 'grow'})),
-    h('div', {className: 'row'},
+      h('div', {className: 'grow'}),
       plan.exercises.indexOf(ex) > 0 && iconButton('up', 'Übung nach oben', () => {
         const i = plan.exercises.indexOf(ex);
         plan.exercises.splice(i - 1, 2, ex, plan.exercises[i - 1]); save(); render();
@@ -429,6 +502,8 @@ function exerciseCard(plan, ex) {
         plan.exercises = plan.exercises.filter(x => x.id !== ex.id);
         delete draft[ex.id]; save(); render();
       }, 'del')));
+  mark();
+  return card;
 }
 
 function finish(plan) {
@@ -490,7 +565,7 @@ function planView() {
     })),
     plan.exercises.length > 1 && button('Reihenfolge ändern', () => { view.reorder = true; view.pick = null; render(); scrollTo(0, 0); }),
     plan.exercises.map(ex => exerciseCard(plan, ex)),
-    addForm('Neue Übung', name => {
+    addForm('Neue Übung hinzufügen', name => {
       if (plan.exercises.some(x => same(x.name, name))) return alert('Diese Übung ist schon im Plan.');
       plan.exercises.push({id: id(), name}); save(); render();
     }),
@@ -531,12 +606,13 @@ function historyView() {
       w.shown.map(e => h('div', {},
         button(e.name, () => go({name: 'history', exercise: e.name}), 'link'),
         setList(e.sets))),
-      !filter && button('Bearbeiten', () => go({name: 'edit', id: w.id}), 'link'),
-      !filter && ' · ',
-      !filter && button('Training löschen', () => {
-        if (!confirm('Dieses Training wirklich löschen?')) return;
-        data.workouts = data.workouts.filter(x => x.id !== w.id); save(); render();
-      }, 'link del'))),
+      !filter && h('div', {className: 'row'},
+        iconButton('pen', 'Training bearbeiten', () => go({name: 'edit', id: w.id})),
+        h('div', {className: 'grow'}),
+        button('Training löschen', () => {
+          if (!confirm('Dieses Training wirklich löschen?')) return;
+          data.workouts = data.workouts.filter(x => x.id !== w.id); save(); render();
+        }, 'link del')))),
     !filter && backupCard()
   ];
 }
