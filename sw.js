@@ -1,6 +1,6 @@
 // Online: neueste Version laden. Offline: aus dem Zwischenspeicher.
-const CACHE = 'gym-v3';
-const FILES = ['./', 'index.html', 'app.js?v=3', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'gym-v4';
+const FILES = ['./', 'index.html', 'app.js?v=4', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, {cache: 'reload'})))));
   self.skipWaiting();

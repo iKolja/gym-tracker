@@ -115,6 +115,10 @@ button.wipe{display:block;width:100%;min-height:48px;margin:20px 0 8px;backgroun
 .weekday.today{color:#eef1f4;font-weight:700}
 .dot{box-sizing:border-box;width:30px;height:30px;margin:8px auto 2px;border-radius:50%;border:2px solid #333c48}
 .dot.on{border:0;background:#3b82f6}
+button.dot.empty{display:block;min-height:0;padding:0;background:none}
+button.past{display:block;width:100%;color:#8ab4f8}
+.pastdate{display:block;margin:6px 0 12px}
+.pastnote{border:1px solid #f5c542;border-radius:10px;padding:10px 14px;margin:12px 0;color:#f5c542;font-weight:600}
 .today>.dot:not(.star){outline:2px solid #eef1f4;outline-offset:2px}
 button.dot.star{display:grid;place-items:center;min-height:0;padding:0;border:0;background:none;color:#4ade80;overflow:visible}
 .dot.star>svg{width:44px;height:44px;stroke-width:1.4;margin:-7px}
@@ -247,7 +251,7 @@ const show = next => { view = next; render(); scrollTo(0, 0); };
 
 // Jede Ebene bekommt einen Eintrag im Browser-Verlauf. So geht die Zurück-Geste
 // des Handys eine Seite zurück und verlässt die App erst auf der Startseite.
-const depth = v => v.name === 'plans' ? 0 : v.name === 'edit' ? (v.exercise ? 3 : 2) : v.exercise ? 2 : 1;
+const depth = v => v.name === 'plans' ? 0 : v.name === 'edit' ? (v.exercise ? 3 : 2) : v.exercise || v.past ? 2 : 1;
 const stack = [view];
 let pending = null;
 async function go(next) {
@@ -342,8 +346,9 @@ function addForm(placeholder, onAdd) {
   }}, h('div', {className: 'grow'}, input), h('button', {className: 'add', ariaLabel: 'Hinzufügen'}, icon('plus')));
 }
 
-function lastSets(name) {
+function lastSets(name, before = Infinity) {
   for (let i = data.workouts.length - 1; i >= 0; i--) {
+    if (data.workouts[i].date >= before) continue;
     const e = data.workouts[i].entries.find(x => same(x.name, name));
     if (e) return {date: data.workouts[i].date, sets: e.sets};
   }
@@ -846,6 +851,34 @@ function allRecords() {
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
+// Nachtragen: Datum und Plan wählen, danach wie gewohnt eintragen.
+const isoDay = n => new Date(n * 864e5).toISOString().slice(0, 10);
+const noon = iso => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d, 12).getTime(); };
+async function addPast(dayNumber) {
+  if (!data.plans.length) return notify('Lege zuerst einen Trainingsplan an.');
+  const yesterday = dayNo(Date.now()) - 1;
+  // Angefangene, aber leer gebliebene Nachträge nicht aufheben.
+  for (const [key, draft] of Object.entries(data.drafts)) {
+    if (key.includes('@') && !Object.values(draft).some(sets => sets.some(filled))) delete data.drafts[key];
+  }
+  save();
+  let planId = data.plans[0].id;
+  const date = h('input', {type: 'date', value: isoDay(dayNumber ?? yesterday), max: isoDay(yesterday), ariaLabel: 'Datum', className: 'pastdate'});
+  const chips = h('div', {className: 'chips'});
+  const draw = () => chips.replaceChildren(...data.plans.map(p => Object.assign(
+    button(p.name, () => { planId = p.id; draw(); }, p.id === planId ? 'chip on' : 'chip'), {ariaPressed: String(p.id === planId)})));
+  draw();
+  const next = await dialog({title: 'Training nachtragen',
+    extra: h('div', {}, h('div', {className: 'muted', textContent: 'Wann?'}), date,
+      h('div', {className: 'muted', textContent: 'Welcher Plan?'}), chips),
+    buttons: [{label: 'Weiter', value: true, className: 'main'}, {label: 'Abbrechen', value: false}]});
+  if (!next) return;
+  if (!date.value || dayNo(noon(date.value)) > yesterday) return notify('Bitte wähle einen Tag vor heute.');
+  // „Zurück“ führt von dort zur Historie.
+  if (view.name !== 'history' || view.exercise) await go({name: 'history'});
+  go({name: 'plan', id: planId, past: date.value});
+}
+
 function weekCard(found) {
   const today = dayNo(Date.now()), monday = today - (new Date().getDay() + 6) % 7;
   const inWeek = data.workouts.filter(w => dayNo(w.date) >= monday && dayNo(w.date) < monday + 7);
@@ -857,6 +890,8 @@ function weekCard(found) {
       const prs = found.filter(r => dayNo(r.date) === n);
       const trained = inWeek.some(w => dayNo(w.date) === n);
       let mark = h('div', {className: `dot${trained ? ' on' : ''}`});
+      if (!trained && n < today) mark = Object.assign(button('', () => addPast(n), 'dot empty'),
+        {ariaLabel: `Training für ${dayText(n, {weekday: 'long'})} nachtragen`});
       if (prs.length) {
         mark = button('', e => bubble(e.currentTarget, prs.map(recordLine)), 'dot star');
         mark.ariaLabel = `Rekorde am ${dayText(n, {weekday: 'long'})} ansehen`;
@@ -962,12 +997,14 @@ const pickIcon = () => svg('svg', {viewBox: '0 0 22 20', width: 22, height: 20, 
   svg('path', {d: 'M2 4.5H15M2 15.5H15', stroke: '#c3cbd6', 'stroke-width': 2}),
   svg('path', {d: 'M7 10H20', stroke: '#ff6b6b', 'stroke-width': 2.4}));
 
-function exerciseCard(plan, ex) {
-  const draft = data.drafts[plan.id] ||= {};
-  const last = lastSets(ex.name), type = typeOf(ex.name), keys = fieldsOf(type);
+function exerciseCard(plan, ex, past) {
+  // Ein Nachtrag hat eigene Entwürfe, das laufende Training bleibt unberührt.
+  const draft = data.drafts[past ? `${plan.id}@${past}` : plan.id] ||= {};
+  const before = past ? noon(past) - 432e5 : Infinity;
+  const last = lastSets(ex.name, before), type = typeOf(ex.name), keys = fieldsOf(type);
   const sets = draft[ex.id] ||= last ? last.sets.map(s => ({weight: '', reps: '', ...(s.warm && {warm: true})})) : [{weight: '', reps: ''}];
   const names = labels(sets), redraw = () => { save(); render(); };
-  const history = sessions(ex.name).flatMap(x => x.sets), rows = [];
+  const history = sessions(ex.name).filter(x => x.date < before).flatMap(x => x.sets), rows = [];
   // Markiert Rekorde schon beim Tippen, ohne die Felder neu aufzubauen.
   const mark = () => records(history, sets, type).forEach((kind, i) => {
     rows[i].classList.toggle('pr', !!kind);
@@ -1011,11 +1048,11 @@ function exerciseCard(plan, ex) {
   };
   const card = h('div', {className: `card${picking ? ' picking' : ''}`},
     h('div', {className: 'title'}, h('h2', {textContent: ex.name}),
-      plan.exercises.indexOf(ex) > 0 && iconButton('up', 'Übung nach oben', () => {
+      !past && plan.exercises.indexOf(ex) > 0 && iconButton('up', 'Übung nach oben', () => {
         const i = plan.exercises.indexOf(ex);
         plan.exercises.splice(i - 1, 2, ex, plan.exercises[i - 1]); save(); render();
       }),
-      iconButton('pen', 'Übung bearbeiten', async () => {
+      !past && iconButton('pen', 'Übung bearbeiten', async () => {
         const picker = typePicker(type);
         const name = await dialog({title: 'Übung bearbeiten', input: {value: ex.name}, extra: picker.el});
         if (!name) return;
@@ -1032,7 +1069,7 @@ function exerciseCard(plan, ex) {
       (b => { b.append(icon('star')); return b; })(warmButton(s, names[i], redraw)),
       last && h('span', {className: 'last', textContent: lastValue(matching(last.sets, sets, i), type)}),
       h('div', {className: 'fields'}, keys.map(key => field(i, key))),
-      type.time && !picking && watch(s, names[i]),
+      type.time && !picking && !past && watch(s, names[i]),
       sets.length > 1 && upButton(sets, i, redraw))),
     picking && button('Abbrechen', closeLayer, 'cancel keep'),
     h('div', {className: 'row'},
@@ -1045,12 +1082,12 @@ function exerciseCard(plan, ex) {
         });
         save(); render();
       }),
-      button('Pause', () => rest(data.restSeconds || 90))),
+      !past && button('Pause', () => rest(data.restSeconds || 90))),
     h('div', {className: 'row tools'},
       button('+ Satz', () => { const p = sets.at(-1); sets.push({weight: p ? p.weight : '', reps: ''}); save(); render(); }),
       sets.length > 1 && (b => { b.prepend(pickIcon()); return b; })(button('Satz löschen', startPick, 'withicon')),
       h('div', {className: 'grow'}),
-      iconButton('bucket', 'Übung entfernen', async () => {
+      !past && iconButton('bucket', 'Übung entfernen', async () => {
         if (!await confirmBox(`„${ex.name}“ aus dem Plan entfernen?`, 'Entfernen', true, 'Die Historie bleibt.')) return;
         plan.exercises = plan.exercises.filter(x => x.id !== ex.id);
         delete draft[ex.id]; save(); render();
@@ -1059,9 +1096,10 @@ function exerciseCard(plan, ex) {
   return card;
 }
 
-async function finish(plan) {
-  if (data.drafts[plan.id]) { stopWatches({[plan.id]: data.drafts[plan.id]}); save(); render(); }
-  const draft = data.drafts[plan.id] || {};
+async function finish(plan, past) {
+  const key = past ? `${plan.id}@${past}` : plan.id;
+  if (data.drafts[key]) { stopWatches({[key]: data.drafts[key]}); save(); render(); }
+  const draft = data.drafts[key] || {};
   const entries = [];
   let incomplete = false;
   for (const ex of plan.exercises) {
@@ -1073,11 +1111,13 @@ async function finish(plan) {
   }
   if (!entries.length) return notify('Trage zuerst bei mindestens einem Satz etwas ein, z. B. die Wiederholungen.');
   if (incomplete && !await confirmBox('Trotzdem speichern?', 'Speichern', false, 'Unvollständige Sätze werden nicht gespeichert.')) return;
-  const date = Date.now();
+  // Nachträge liegen um die Mittagszeit; die Liste bleibt nach Datum sortiert.
+  const date = past ? noon(past) + Date.now() % 36e5 : Date.now();
   data.workouts.push({id: id(), date, plan: plan.name, planId: plan.id, entries});
+  data.workouts.sort((a, b) => a.date - b.date);
   const records = [...new Set(allRecords().filter(r => r.date === date).map(r => r.name))];
-  rest(0);
-  delete data.drafts[plan.id];
+  if (!past) rest(0);
+  delete data.drafts[key];
   save(); go({name: 'history', records});
 }
 
@@ -1102,29 +1142,31 @@ function reorderView(plan) {
 function planView() {
   const plan = data.plans.find(p => p.id === view.id);
   if (view.reorder) return reorderView(plan);
+  const past = view.past;
   return [
     h('div', {className: 'topbar'}, button('‹ Zurück', back, 'back'),
-      plan.exercises.length > 0 && button('Training speichern', () => finish(plan), 'main')),
+      plan.exercises.length > 0 && button(past ? 'Nachtragen' : 'Training speichern', () => finish(plan, past), 'main')),
+    past && h('div', {className: 'pastnote', textContent: `Nachtragen für ${day(noon(past))}`}),
     h('div', {className: 'title'}, h('h1', {textContent: plan.name}),
-      iconButton('pen', 'Plan umbenennen', async () => {
+      !past && iconButton('pen', 'Plan umbenennen', async () => {
         const name = await ask('Neuer Name des Plans', plan.name);
         if (!name) return;
         // Ältere Trainings merken sich den Plan, damit „zuletzt“ erhalten bleibt.
         data.workouts.forEach(w => { if (w.plan === plan.name) w.planId ||= plan.id; });
         plan.name = name; save(); render();
       })),
-    h('div', {className: 'row'}, button(`Pausenlänge: ${data.restSeconds || 90} s`, async () => {
+    !past && h('div', {className: 'row'}, button(`Pausenlänge: ${data.restSeconds || 90} s`, async () => {
       const v = Number(await ask('Pause in Sekunden', data.restSeconds || 90, 'numeric'));
       if (v > 0 && v <= 900) { data.restSeconds = Math.round(v); save(); render(); }
     })),
-    plan.exercises.length > 1 && button('Reihenfolge ändern', () => {
+    !past && plan.exercises.length > 1 && button('Reihenfolge ändern', () => {
       view.reorder = true;
       openLayer(() => { view.reorder = false; render(); scrollTo(0, 0); });
       render(); scrollTo(0, 0);
     }),
-    plan.exercises.map(ex => exerciseCard(plan, ex)),
+    plan.exercises.map(ex => exerciseCard(plan, ex, past)),
     exerciseForm(plan),
-    button('Plan löschen', async () => {
+    !past && button('Plan löschen', async () => {
       if (!await confirmBox(`Plan „${plan.name}“ löschen?`, 'Löschen', true, 'Die Historie bleibt.')) return;
       data.plans = data.plans.filter(p => p !== plan);
       delete data.drafts[plan.id]; save(); back();
@@ -1150,6 +1192,7 @@ function historyView() {
   return [
     filter && button('‹ Alle Trainings', back, 'back'),
     h('h1', {textContent: filter || 'Historie'}),
+    !filter && data.plans.length > 0 && button('+ Training nachtragen', () => addPast(), 'past'),
     view.records?.length > 0 && h('div', {className: 'card', textContent: `🏆 Neuer Bestwert: ${view.records.join(', ')}`}),
     filter && progressCard(filter),
     !filter && list.length > 0 && h('div', {className: 'card'},
