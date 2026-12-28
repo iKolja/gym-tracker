@@ -1,0 +1,65 @@
+const {chromium,devices}=require('playwright'),http=require('http'),fs=require('fs');
+const root=process.argv[2]||require('path').join(__dirname,'..'),S=__dirname+'/out';
+const srv=http.createServer((q,r)=>{const f=q.url.split('?')[0].slice(1)||'index.html';fs.readFile(root+'/'+f,(e,d)=>{if(e){r.statusCode=404;return r.end()}r.setHeader('content-type',f.endsWith('.js')?'text/javascript':f.endsWith('.html')?'text/html':'application/octet-stream');r.end(d)})});
+const at=n=>new Date(2026,11,n,18).getTime();
+const set=(weight,reps,warm)=>({weight,reps,...(warm&&{warm:true})});
+const data={plans:[{id:'p',name:'Push',exercises:[{id:'e',name:'Brustpresse'}]}],drafts:{},workouts:[
+ {id:'w1',date:at(22),plan:'Push',entries:[{name:'Brustpresse',sets:[set('75','10')]}]},
+ {id:'w3',date:at(24),plan:'Push',entries:[{name:'Brustpresse',sets:[set('40','12',1),set('80','10'),set('80','9')]}]}]};
+srv.listen(0,async()=>{
+ const url=`http://localhost:${srv.address().port}/`;
+ const b=await chromium.launch(),c=await b.newContext({...devices['iPhone 13'],serviceWorkers:'block'}),p=await c.newPage();
+ const errs=[];p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>m.type()==='error'&&!/favicon|404/.test(m.text())&&errs.push(m.text()));
+ await p.clock.setFixedTime(new Date(2026,11,27,12));
+ const ok=(c,t)=>console.log((c?'ok   ':'FAIL ')+t);
+ const btn=n=>p.getByRole('button',{name:n,exact:true});
+ const wait=()=>p.waitForTimeout(250);
+ const store=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('gym-data-v1')));
+ const shot=n=>p.screenshot({path:`${S}/${n}.png`});
+ const text=()=>p.locator('#app').innerText();
+ await p.goto(url);await p.evaluate(x=>localStorage.setItem('gym-data-v1',JSON.stringify(x)),data);await p.reload();
+ const openPlan=async()=>{await btn('Pläne').click();await wait();await p.locator('button.plan').first().click();await wait()};
+ await openPlan();
+ const name=p.getByPlaceholder('Neue Übung hinzufügen');
+ const add=async(n,chips)=>{await name.click();for(const x of chips)await p.locator('.newex').getByRole('button',{name:x,exact:true}).click();await name.fill(n);await p.locator('.newex button.add').click();await wait()};
+ ok(await p.locator('.newex .picker').isHidden(),'Auswahl zuerst versteckt');
+ await name.click();ok(await p.locator('.newex .picker').isVisible(),'Auswahl beim Tippen');
+ await p.locator('.newex').getByRole('button',{name:'Zeit',exact:true}).click();await p.locator('.newex').scrollIntoViewIfNeeded();await shot('neu');
+ await p.locator('h1').click();ok(await p.locator('.newex .picker').isHidden(),'Tipp daneben klappt zu');
+ await p.reload();await openPlan();
+ await add('Curl',[]);
+ ok(!(await store()).types?.Curl && !(await store()).types?.curl,'normale Übung ohne Zusatzdaten');
+ await add('Klimmzug',['Gewicht','Unterstützung']);
+ await add('Dips',['Gewicht','Zusatzgewicht']);
+ await add('Plank',['Gewicht','Wiederholungen','Zeit']);
+ await add('Laufen',['Gewicht','Wiederholungen','Distanz','Zeit']);
+ const t=(await store()).types;
+ ok(t.klimmzug.weight==='assist'&&t.dips.weight==='extra'&&!t.plank.faster&&t.laufen.faster&&t.plank.weight===null,'Eigenschaften gespeichert');
+ const card=n=>p.locator('.card',{has:p.getByRole('heading',{name:n,exact:true})});
+ const type=async(ex,field,v)=>{if(field==='Zeit'){const [m,x]=v.includes(':')?v.split(':'):[v.slice(0,-2),v.slice(-2)];await card(ex).getByLabel(`${ex}, Satz 1, Minuten`).fill(m);await card(ex).getByLabel(`${ex}, Satz 1, Sekunden`).fill(x);await p.locator('h1').first().click();return}await card(ex).getByLabel(`${ex}, Satz 1, ${field}`).fill(v)};
+ const round=async(v)=>{for(const [e,f,x] of v)await type(e,f,x);await btn('Training speichern').click();await wait()};
+ await round([['Brustpresse','Gewicht','82,5'],['Brustpresse','Wiederholungen','8'],['Curl','Wiederholungen','12'],['Klimmzug','Gewicht','30'],['Klimmzug','Wiederholungen','8'],['Dips','Gewicht','5'],['Dips','Wiederholungen','8'],['Plank','Zeit','45'],['Laufen','Distanz','5'],['Laufen','Zeit','3000']]);
+ let s=(await store()).workouts.at(-1).entries, g=n=>s.find(e=>e.name===n).sets[0];
+ ok(g('Plank').time==='0:45'&&g('Laufen').time==='30:00'&&g('Laufen').dist==='5'&&g('Brustpresse').weight==='82,5','Werte gespeichert');
+ await openPlan();
+ for(const [e,f,x] of [['Klimmzug','Gewicht','20'],['Klimmzug','Wiederholungen','8'],['Dips','Gewicht','10'],['Dips','Wiederholungen','8'],['Plank','Zeit','1:30'],['Laufen','Distanz','5'],['Laufen','Zeit','28:00']])await type(e,f,x);
+ for(const n of ['Klimmzug','Dips','Plank','Laufen'])ok(await card(n).locator('.row.pr').count()===1,'PR beim Tippen: '+n);
+ await card('Laufen').scrollIntoViewIfNeeded();await shot('karten');
+ await btn('Training speichern').click();await wait();await shot('gespeichert');
+ console.log((await text()).slice(0,300));
+ await btn('Pläne').click();await wait();await shot('start');
+ const home=await text();ok(/−20 kg/.test(home)&&/\+10 kg/.test(home)&&/1:30 min/.test(home)&&/28:00 min/.test(home),'Rekorde auf Startseite');
+ for(const n of ['Klimmzug','Plank','Laufen','Dips','Brustpresse']){
+  await btn('Historie').click();await wait();await btn(n).first().click();await wait();await shot('g-'+n);
+  console.log(n,'|',(await text()).split('\n').slice(0,6).join(' / '));
+ }
+ await p.locator('button[aria-label^="Zeitraum"]').click();await wait();await shot('zeitraum');
+ await p.getByRole('menuitemradio',{name:'1 Jahr'}).click();await wait();ok((await p.locator('button[aria-label="Zeitraum: 1 Jahr"]').count())===1&&await p.locator('.overlay').count()===0,'Zeitraum wählen');
+ await openPlan();
+ await card('Curl').getByRole('button',{name:'Übung bearbeiten'}).click();await wait();
+ await p.locator('.dialog').getByRole('button',{name:'Zeit',exact:true}).click();await shot('bearbeiten');
+ await p.locator('.dialog button.main').click();await wait();
+ ok(await card('Curl').getByLabel('Curl, Satz 1, Sekunden').count()===1,'nachträglich Zeit ergänzt');
+ await p.locator('button.plan, .card').first().isVisible();
+ await btn('Historie').click();await wait();await p.locator('details summary').first().click();await wait();await shot('historie');
+ console.log('Fehler:',errs);await b.close();srv.close()});

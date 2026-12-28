@@ -1,0 +1,63 @@
+const {chromium,devices}=require('playwright'),http=require('http'),fs=require('fs');
+const root=require('path').join(__dirname,'..'),S=__dirname+'/out';
+const srv=http.createServer((q,r)=>{const f=q.url.split('?')[0].slice(1)||'index.html';fs.readFile(root+'/'+f,(e,d)=>{if(e){r.statusCode=404;return r.end()}r.setHeader('content-type',f.endsWith('.js')?'text/javascript':f.endsWith('.html')?'text/html':'application/octet-stream');r.end(d)})});
+const at=n=>new Date(2026,11,n,18).getTime();
+const set=(weight,reps,warm)=>({weight,reps,...(warm&&{warm:true})});
+const data={plans:[{id:'p',name:'Push',exercises:[{id:'e',name:'Brustpresse'},{id:'f',name:'Rudern'}]},{id:'q',name:'Pull',exercises:[{id:'g',name:'Latzug'}]}],drafts:{},workouts:[
+ {id:'w1',date:at(14),plan:'Push',entries:[{name:'Brustpresse',sets:[set('75','10')]},{name:'Rudern',sets:[set('50','10')]}]},
+ {id:'w2',date:at(22),plan:'Pull',entries:[{name:'Latzug',sets:[set('40','10')]}]},
+ {id:'w3',date:at(24),plan:'Push',entries:[{name:'Brustpresse',sets:[set('40','12',1),set('80','10'),set('80','9')]},{name:'Rudern',sets:[set('50','12')]}]}]};
+srv.listen(0,async()=>{
+ const url=`http://localhost:${srv.address().port}/`;
+ const b=await chromium.launch(),c=await b.newContext({...devices['iPhone 13'],serviceWorkers:'block'}),p=await c.newPage();
+ const errs=[];p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>m.type()==='error'&&!/favicon|404/.test(m.text())&&errs.push(m.text()));
+ p.on('dialog',d=>{errs.push('BROWSERDIALOG '+d.message());d.dismiss()});
+ await p.clock.setFixedTime(new Date(2026,11,27,12));
+ const ok=(c,t)=>console.log((c?'ok   ':'FAIL ')+t);
+ const btn=n=>p.getByRole('button',{name:n,exact:true});
+ const wait=()=>p.waitForTimeout(250);
+ const back=async()=>{await p.evaluate(()=>history.back());await wait()};
+ const h1=()=>p.locator('#app h1').first().textContent();
+ const overlay=()=>p.locator('.overlay').count();
+ const store=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('gym-data-v1')));
+ const shot=n=>p.screenshot({path:`${S}/${n}.png`});
+ await p.goto(url);await p.evaluate(x=>localStorage.setItem('gym-data-v1',JSON.stringify(x)),data);await p.reload();
+
+ const bubbles=()=>p.locator('.bubble').count();
+ const fresh=async x=>{await p.evaluate(x=>localStorage.setItem('gym-data-v1',JSON.stringify(x)),x||data);await p.reload();await wait()};
+ const hint=()=>p.locator('.hint').count();
+ const filt=s=>p.evaluate(s=>getComputedStyle(document.querySelector(s)).filter,s);
+ await fresh();
+ ok(await hint()===1,'Backup-Hinweis ohne Backup');await shot('n-home');
+ await btn('Hinweis bis morgen ausblenden').click();await wait();ok(await hint()===0,'ausgeblendet');await p.reload();await wait();ok(await hint()===0,'bleibt ausgeblendet');
+ await p.clock.setFixedTime(new Date(2026,11,28,12));await p.reload();await wait();ok(await hint()===1,'am nächsten Tag wieder');
+ const dl=p.waitForEvent('download');await btn('Sichern').click();await dl;await wait();ok(await hint()===0,'nach Sichern weg');ok(!!(await store()).lastBackup,'Zeit gemerkt');
+ await p.clock.setFixedTime(new Date(2027,0,3,12));await p.reload();await wait();ok(await hint()===0,'nach 6 Tagen noch nicht');
+ await p.clock.setFixedTime(new Date(2027,0,4,12));await p.reload();await wait();ok((await p.locator('.hint').textContent()).includes('vor 7 Tagen'),'nach 7 Tagen wieder');
+ await fresh({...data,workouts:[]});ok(await hint()===0,'ohne Trainings nie');
+ await p.clock.setFixedTime(new Date(2026,11,27,12));await fresh();
+ await p.locator('button.dot.star').click();await wait();ok(await bubbles()===1&&await filt('main')==='none','Stern: Kästchen ohne Unschärfe');await shot('n-star');
+ await p.mouse.click(30,600);await wait();ok(await bubbles()===0&&await h1()==='Trainingspläne','Tipp daneben schließt');
+ await p.locator('button.plain').first().click();await wait();ok((await p.locator('.bubble').textContent()).includes('24.12'),'Rekord zeigt Datum');await shot('n-rec');
+ await back();ok(await bubbles()===0&&await h1()==='Trainingspläne','Zurück schließt');
+ await p.locator('button.plain').first().click();await wait();await p.mouse.wheel(0,200);await p.evaluate(()=>scrollBy(0,100));await wait();ok(await bubbles()===0,'Scrollen schließt');
+ await p.evaluate(()=>scrollTo(0,0));
+ await p.locator('button.plan').first().click();await wait();await shot('n-plan');
+ ok(await p.locator('.topbar button.main').count()===1&&await p.locator('button',{hasText:'Training speichern'}).count()===1,'Speichern nur oben');
+ await btn('Training speichern').click();await wait();ok((await p.locator('.dialog').textContent()).includes('etwas ein'),'Hinweisfenster');await shot('n-note');await btn('OK').click();await wait();
+ await btn('Übung bearbeiten').first().click();await wait();ok(await filt('main')==='none','Name: ohne Unschärfe');await shot('n-rename');
+ await p.locator('.dialog input').fill('Bankdrücken');await p.keyboard.press('Enter');await wait();ok((await store()).plans[0].exercises[0].name==='Bankdrücken','Enter speichert');
+ await btn('Übung bearbeiten').first().click();await wait();await btn('Abbrechen').click();await wait();ok(await overlay()===0,'Abbrechen');
+ await btn('Pausenlänge: 90 s').click();await wait();await p.locator('.dialog input').fill('120');await btn('Speichern').click();await wait();ok((await store()).restSeconds===120,'Pause 120');
+ await p.locator('#app button',{hasText:'+ Satz'}).first().click();await wait();
+ await p.locator('#app button',{hasText:'Satz löschen'}).first().click();await p.waitForTimeout(500);await shot('n-pick');
+ const n=await p.locator('.row.pick').count();await p.locator('.row.pick').first().click();await wait();ok(await p.locator('.row.pick').count()===0&&n>1,'Satz gelöscht');
+ await p.locator('#app button',{hasText:'Satz löschen'}).first().click();await wait();await p.mouse.click(5,300);await wait();ok(await p.locator('.row.pick').count()===0&&await h1()==='Push','Tipp ins Unscharfe beendet');
+ await btn('Übung entfernen').first().click();await wait();ok(await p.locator('.dialog.danger').count()===0,'Übung: ruhig');await shot('n-remove');await btn('Entfernen').click();await wait();ok((await store()).plans[0].exercises.length===1,'entfernt');
+ await btn('Plan löschen').click();await wait();ok(await p.locator('.dialog.danger').count()===0,'Plan: ruhig');await btn('Abbrechen').click();await wait();
+ await btn('Historie').click();await wait();await p.locator('summary').first().click();await wait();await btn('Training löschen').first().click();await wait();ok(await p.locator('.dialog.danger').count()===0,'Training: ruhig');await btn('Abbrechen').click();await wait();
+ await btn('Alle Trainingsdaten löschen').click();await wait();ok(await p.locator('.dialog.danger').count()===1&&(await filt('main')).includes('blur'),'alle Daten: warnend');await shot('n-wipe');await btn('Abbrechen').click();await wait();
+ await btn('Rudern').first().click();await wait();await btn('Historie dieser Übung löschen').click();await wait();ok(await p.locator('.dialog.danger').count()===1,'Übungshistorie: warnend');await btn('Abbrechen').click();await wait();
+ await back();
+ await p.locator('input[type=file]').setInputFiles({name:'b.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});await wait();ok(await p.locator('.dialog.danger').count()===1,'Backup laden: warnend');await btn('Abbrechen').click();await wait();
+ console.log('Fehler:',errs);await b.close();srv.close()});
