@@ -1,0 +1,36 @@
+const {chromium,devices}=require('playwright'),http=require('http'),fs=require('fs');
+const root=require('path').join(__dirname,'..');
+const s=http.createServer((q,r)=>{const f=q.url.split('?')[0].slice(1)||'index.html';fs.readFile(root+'/'+f,(e,d)=>{if(e){r.statusCode=404;return r.end()}r.setHeader('content-type',f.endsWith('.js')?'text/javascript':f.endsWith('.html')?'text/html':'image/png');r.end(d)})});
+const set=(weight,reps)=>({weight,reps});
+const data={drafts:{},plans:[{id:'p',name:'Beine',exercises:[{id:'e',name:'Beinpresse'},{id:'f',name:'Beinstrecker'}]},{id:'q',name:'Ganzkörper',exercises:[{id:'g',name:'beinpresse'}]}],workouts:[
+ {id:'a',date:new Date(2026,11,24,18).getTime(),plan:'Beine',planId:'p',entries:[{name:'Beinpresse',sets:[set('120','10'),set('120','9')]},{name:'Beinstrecker',sets:[set('45','12')]}]}]};
+s.listen(0,async()=>{const b=await chromium.launch(),c=await b.newContext({...devices['iPhone 13'],serviceWorkers:'block'}),p=await c.newPage();
+ const errs=[];p.on('pageerror',e=>errs.push(e.message));const ok=(c,t)=>console.log((c?'ok   ':'FAIL ')+t);
+ await p.clock.setFixedTime(new Date(2026,11,27,12));
+ await p.goto(`http://localhost:${s.address().port}/`);await p.evaluate(x=>localStorage.setItem('gym-data-v1',JSON.stringify(x)),data);await p.reload();
+ const w=()=>p.waitForTimeout(300),btn=n=>p.getByRole('button',{name:n,exact:true}),store=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('gym-data-v1'))),lines=()=>p.locator('.note').allInnerTexts(),shot=n=>p.screenshot({path:`${__dirname}/out/${n}.png`});
+ await p.locator('button.plan').first().click();await w();
+ ok(await btn('+ Notiz').count()===2&&(await lines()).length===0,'ohne Notiz nur „+ Notiz“');
+ const g=await p.evaluate(()=>{const l=document.querySelector('.lastline'),m=l.querySelector('.muted'),r=l.querySelector('.addnote').getBoundingClientRect(),hit=(x,y)=>document.elementFromPoint(x,y)?.className;
+  return {l:l.offsetHeight,m:m.offsetHeight,up:hit(r.right-20,r.top-6),down:hit(r.right-20,r.bottom+7),left:hit(r.left-30,r.top+8),pen:hit(r.right-20,r.top-14)}});
+ ok(g.l<=g.m+1,'Karte nicht höher');ok([g.up,g.down,g.left].every(x=>x==='addnote'),'große Tippfläche '+JSON.stringify(g));ok(g.pen!=='addnote','Stift bleibt frei');
+ // Daneben tippen, trotzdem treffen
+ const r=await btn('+ Notiz').first().boundingBox();await p.touchscreen.tap(r.x-20,r.y+r.height+5);await w();
+ const area=p.locator('.dialog textarea');
+ ok(await area.count()===1&&await area.evaluate(e=>e===document.activeElement),'Fenster offen, Feld aktiv');await shot('notiz-fenster');
+ await area.fill('verworfen');await btn('Abbrechen').click();await w();ok((await lines()).length===0,'Abbrechen verwirft');
+ await btn('+ Notiz').first().click();await w();await area.fill('Sitz auf Stufe 4, Füße weit oben');await btn('Speichern').click();await w();
+ ok((await lines()).join()==='Sitz auf Stufe 4, Füße weit oben'&&await btn('+ Notiz').count()===1,'Notiz steht da');await p.evaluate(()=>scrollTo(0,130));await shot('notiz-karte');
+ await p.reload();await w();if(!await p.locator('.note').count())await p.locator('button.plan').first().click();await w();ok((await lines()).length===1,'nach Neuladen da');
+ await btn('Pläne').click();await w();await p.locator('button.plan').nth(1).click();await w();ok((await lines()).length===1,'gilt auch im anderen Plan');
+ await btn('Pläne').click();await w();await p.locator('button.plan').first().click();await w();
+ await btn('+ Notiz').click();await w();await area.fill('Polster tief');await btn('Speichern').click();await w();
+ await btn('Übung bearbeiten').first().click();await w();await p.locator('.dialog input').first().fill('Beinpresse eng');await btn('Speichern').click();await w();
+ let d=await store();ok(d.notes['beinpresse eng']?.startsWith('Sitz')&&!d.notes.beinpresse,'Umbenennen nimmt Notiz mit');
+ await btn('Übung entfernen').nth(1).click();await w();await btn('Entfernen').click();await w();
+ await btn('Übung bearbeiten').first().click();await w();await p.locator('.dialog input').first().fill('Beinstrecker');await btn('Speichern').click();await w();await btn('Zusammenlegen').click();await w();
+ d=await store();ok(d.notes.beinstrecker==='Polster tief\nSitz auf Stufe 4, Füße weit oben','Zusammenlegen behält beide');
+ await btn('Satz löschen').first().click().catch(()=>{});await w();ok(await p.locator('.note.dim').count()===1,'beim Satz-Löschen gesperrt');await btn('Abbrechen').click();await w();
+ await p.locator('.note').click();await w();await area.fill('  ');await btn('Speichern').click();await w();
+ d=await store();ok((await lines()).length===0&&!d.notes.beinstrecker&&await btn('+ Notiz').count()===1,'leere Notiz verschwindet');
+ console.log('Fehler:',errs);await b.close();s.close()});

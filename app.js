@@ -132,6 +132,14 @@ details.card>.corner{position:absolute;right:12px;top:60px}
 .card>.foot{position:absolute;right:12px;bottom:12px}
 div.card:has(>.corner){position:relative;min-height:70px}
 .card:has(>.corner)>.entry{padding-right:56px}
+.lastline{display:flex;justify-content:space-between;align-items:center;gap:8px}
+/* Sichtbar klein, aber mit größerer Tippfläche; die Karte wird dadurch nicht höher. */
+button.addnote{position:relative;flex:none;min-height:0;padding:0 2px;border:0;background:none;color:#8ab4f8;font-size:14px;line-height:20px}
+button.addnote::after{content:'';position:absolute;inset:-8px -14px -10px -36px}
+button.note{display:flex;gap:7px;align-items:flex-start;width:100%;min-height:0;padding:6px 0 4px;border:0;background:none;text-align:left;font-size:15px}
+.note>svg{flex:none;width:18px;height:18px;margin-top:2px;color:#9aa4b0}.note>span{min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.dialog textarea{display:block;width:100%;font:inherit;border-radius:8px;border:1px solid #333b46;background:#111418;color:inherit;padding:8px 12px;resize:none}
+.dialog textarea:focus{outline:none;border-color:#3b82f6}
 nav button{flex:1}nav button.on{border-color:#3b82f6}
 `}));
 
@@ -225,6 +233,7 @@ const button = (text, onclick, className = '') => h('button', {textContent: text
 const ICONS = {
   up: 'M12 19V5M6 11l6-6 6 6',
   down: 'M12 5v14M6 13l6 6 6-6',
+  note: 'M6 3.5h12v12l-5 5H6zM18 15.5h-5v5',
   pen: 'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3',
   plus: 'M12 5v14M5 12h14',
   watch: 'M4.5 14a7.5 7.5 0 1 0 15 0a7.5 7.5 0 1 0-15 0M12 14v-4M9.5 2.5h5M12 2.5v4M18 7l1.5-1.5',
@@ -681,6 +690,11 @@ function rename(oldName, newName) {
     delete data.types?.[typeKey(oldName)];
     if (data.show?.[typeKey(oldName)]) data.show[typeKey(newName)] = data.show[typeKey(oldName)];
     delete data.show?.[typeKey(oldName)];
+    // Beim Zusammenlegen bleiben beide Notizen erhalten.
+    if (noteOf(oldName)) {
+      setNote(newName, [...new Set([noteOf(newName), noteOf(oldName)])].filter(Boolean).join('\n'));
+      setNote(oldName, '');
+    }
   }
   data.workouts.forEach(w => w.entries.forEach(e => { if (same(e.name, oldName)) e.name = newName; }));
   data.plans.forEach(p => p.exercises.forEach(x => { if (same(x.name, oldName)) x.name = newName; }));
@@ -1018,6 +1032,27 @@ const pickIcon = () => svg('svg', {viewBox: '0 0 22 20', width: 22, height: 20, 
   svg('path', {d: 'M2 4.5H15M2 15.5H15', stroke: '#c3cbd6', 'stroke-width': 2}),
   svg('path', {d: 'M7 10H20', stroke: '#ff6b6b', 'stroke-width': 2.4}));
 
+// Notiz zur Übung, z. B. die Sitzeinstellung. Hängt wie die Historie am Namen und gilt in jedem Plan.
+const noteOf = name => data.notes?.[typeKey(name)] || '';
+function setNote(name, text) {
+  const notes = data.notes ||= {};
+  if (text.trim()) notes[typeKey(name)] = text.trim();
+  else delete notes[typeKey(name)];
+}
+async function editNote(name) {
+  const area = h('textarea', {value: noteOf(name), rows: 3, maxLength: 200, placeholder: 'z. B. Sitz auf Stufe 4', ariaLabel: `Notiz zu ${name}`});
+  const answer = dialog({title: `Notiz zu ${name}`, text: [area],
+    buttons: [{label: 'Speichern', value: true, className: 'main'}, {label: 'Abbrechen', value: false}]});
+  area.focus(); area.setSelectionRange(area.value.length, area.value.length);
+  if (await answer) { setNote(name, area.value); save(); render(); }
+}
+function noteLine(name) {
+  const el = button('', () => editNote(name), 'note');
+  el.title = 'Notiz ändern';
+  el.append(icon('note'), h('span', {textContent: noteOf(name)}));
+  return el;
+}
+
 function exerciseCard(plan, ex, past) {
   // Ein Nachtrag hat eigene Entwürfe, das laufende Training bleibt unberührt.
   const draft = data.drafts[past ? `${plan.id}@${past}` : plan.id] ||= {};
@@ -1083,7 +1118,10 @@ function exerciseCard(plan, ex, past) {
         rename(ex.name, name); setType(name, picker.type()); save(); render();
       })),
     picking && h('div', {className: 'deltext keep', textContent: 'Welchen Satz möchtest du löschen?'}),
-    h('div', {className: 'muted', textContent: last ? `Zuletzt am ${day(last.date)}` : 'Noch kein Eintrag'}),
+    h('div', {className: 'lastline'},
+      h('div', {className: 'muted', textContent: last ? `Zuletzt am ${day(last.date)}` : 'Noch kein Eintrag'}),
+      !noteOf(ex.name) && button('+ Notiz', () => editNote(ex.name), 'addnote')),
+    noteOf(ex.name) && noteLine(ex.name),
     sets.map((s, i) => rows[i] = h('div', picking ? {className: 'row pick keep', role: 'button', tabIndex: 0,
       ariaLabel: `Satz ${names[i]} löschen`, onclick: () => remove(i)} : {className: 'row'},
       // Bei einem Rekord zeigt der Knopf statt der Nummer den Stern.
