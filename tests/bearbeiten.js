@@ -19,7 +19,7 @@ s.listen(0,async()=>{const b=await chromium.launch(),c=await b.newContext({...de
  ok(await names()==='Dips,Brustpresse,Curls,Schulterdrücken,Trizeps'||await names()==='Dips,Brustpresse,Schulterdrücken,Trizeps,Curls','alle Übungen des Plans, planfremde bleibt: '+await names());
  ok(await p.getByText('Nicht eingetragen').count()===3,'fehlende gekennzeichnet');
  ok(await field('Schulterdrücken',2,'Gewicht').inputValue()==='','leere Sätze wie beim letzten Mal');
- await p.screenshot({path:__dirname+'/out/bearbeiten.png',fullPage:true});
+ await p.screenshot({path:__dirname+'/out/training-bearbeiten.png',fullPage:true});
  await btn('Änderungen speichern').click();await w();
  ok(JSON.stringify(await entries('b'))===JSON.stringify(data.workouts.find(x=>x.id==='b').entries),'ohne Eingabe bleibt alles gleich');
  await edit(0);await field('Schulterdrücken',1,'Gewicht').fill('32,5');await field('Schulterdrücken',1,'Wiederholungen').fill('8');
