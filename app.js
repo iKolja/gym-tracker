@@ -795,17 +795,33 @@ document.addEventListener('click', e => {
   if (box && !e.composedPath().includes(box) && !box.querySelector('input').value) box.querySelector('.picker').hidden = true;
 });
 
+// Alle Übungen eines Trainings zum Bearbeiten. Was aus dem Plan fehlt, steht leer
+// an seiner Stelle, damit Vergessenes nachgetragen werden kann.
+function withMissing(w) {
+  const list = structuredClone(w.entries);
+  const plan = data.plans.find(p => p.id === w.planId) || data.plans.find(p => p.name === w.plan);
+  plan?.exercises.forEach((ex, i, all) => {
+    if (list.some(e => same(e.name, ex.name))) return;
+    const last = lastSets(ex.name, w.date);
+    const sets = last ? last.sets.map(s => ({weight: '', reps: '', ...(s.warm && {warm: true})})) : [{weight: '', reps: ''}];
+    const after = i ? list.findLastIndex(e => same(e.name, all[i - 1].name)) : -1;
+    list.splice(after + 1, 0, {name: ex.name, sets, missing: true});
+  });
+  return list;
+}
+
 function editView() {
   const w = data.workouts.find(x => x.id === view.id);
   const only = view.exercise;
   const mine = e => !only || same(e.name, only);
-  const copy = view.copy ||= structuredClone(w.entries.filter(mine));
+  const copy = view.copy ||= only ? structuredClone(w.entries.filter(mine)) : withMissing(w);
   return [
     button('‹ Abbrechen', back, 'back'),
     h('h1', {textContent: only || day(w.date)}),
     only && h('p', {className: 'muted', textContent: day(w.date)}),
     copy.map(e => h('div', {className: 'card'},
       !only && h('h2', {textContent: e.name}),
+      e.missing && h('div', {className: 'muted', textContent: 'Nicht eingetragen'}),
       e.sets.map((s, i) => h('div', {className: 'row'},
         warmButton(s, labels(e.sets)[i], render),
         h('div', {className: 'fields'}, fieldsOf(typeOf(e.name), e.sets).map(key => {
@@ -814,15 +830,20 @@ function editView() {
           return unitField(h('input', {value: s[key] ?? '', placeholder: placeholder(type, key), ariaLabel: `${label}, ${FIELD_NAMES[key]}`,
             inputMode: inputMode(key), oninput: ev => { s[key] = ev.target.value; }}), key === 'weight' ? sign(type) + 'kg' : {reps: 'Wdh.', dist: 'km'}[key]);
         })),
-        e.sets.length > 1 && upButton(e.sets, i, render))))),
+        e.sets.length > 1 && upButton(e.sets, i, render))),
+      !only && h('div', {className: 'row'}, button('+ Satz', () => {
+        e.sets.push({weight: e.sets.at(-1)?.weight || '', reps: ''}); render();
+      })))),
     h('p', {className: 'muted', textContent: 'Werte eines Satzes leeren, um ihn zu löschen.'}),
-    button('Änderungen speichern', () => {
+    button('Änderungen speichern', async () => {
       const next = copy.map(e => ({name: e.name, sets: cleanSets(e.sets, typeOf(e.name))}));
       if (next.some(e => !e.sets)) return notify('Bitte nur gültige Zahlen eingeben.');
       // Die übrigen Übungen des Trainings bleiben, wie und wo sie sind.
       let i = 0;
-      const kept = w.entries.map(e => mine(e) ? next[i++] : e).filter(e => e.sets.length);
+      const kept = (only ? w.entries.map(e => mine(e) ? next[i++] : e) : next).filter(e => e.sets.length);
       if (!kept.length) return notify('Zum Löschen bitte das Training in der Historie löschen.');
+      const incomplete = copy.some((e, n) => e.missing && e.sets.filter(filled).length > next[n].sets.length);
+      if (incomplete && !await confirmBox('Trotzdem speichern?', 'Speichern', false, 'Unvollständige Sätze werden nicht gespeichert.')) return;
       w.entries = kept; save(); back();
     }, 'main')
   ];
