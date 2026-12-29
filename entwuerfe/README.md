@@ -1,6 +1,6 @@
 # Entwürfe
 
-Der Zweig `zwischenstand` bewahrt auf, was besprochen, aber noch nicht für die App
+Dieser Zweig (`zweig`) bewahrt auf, was besprochen, aber noch nicht für die App
 freigegeben ist: Bilder hier im Ordner, Code als Commits auf diesem Zweig.
 Die App selbst liegt auf `main`; dorthin kommt etwas erst nach ausdrücklichem „push“.
 
